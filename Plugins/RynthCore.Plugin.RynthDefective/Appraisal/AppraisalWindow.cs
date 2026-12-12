@@ -14,7 +14,8 @@
 //    the title row  drag to move; Ctrl+wheel: bigger or smaller (30-250%);
 //                   right-click: the menu (copy, appraise again, select it,
 //                   pin, all properties, hide).
-//    the pin        pinned: your own clicks don't change it, only a middle-click.
+//    the pin        pinned: your own clicks don't change it, only a middle-click
+//                   (with the Middle click trigger) or the Appraise hotkey.
 //    the square     pop it out of the game window into its own window (another
 //                   screen), or dock it back (2026-11-28); /rdef appraisal popout | dock.
 //    the arrows     appraise it again (ask the server).
@@ -35,8 +36,12 @@ using static RynthCore.Plugin.Shared.RynthUi.RynthUi;
 namespace RynthCore.Plugin.RynthDefective.Appraisal;
 
 /// <summary>What the window draws (built on the plugin tick).</summary>
-internal sealed record AppraisalView(bool Ready, AppraisalDoc? Doc, string Source, bool Pinned, bool Gone)
+internal sealed record AppraisalView(bool Ready, AppraisalDoc? Doc, string Source, bool Pinned, bool Gone,
+    AppraisalTrigger Trigger = AppraisalTrigger.MiddleClick)
 {
+    /// <summary>The middle-click appraises (the trigger setting); otherwise only the Appraise key.</summary>
+    public bool Middle => Trigger == AppraisalTrigger.MiddleClick;
+
     public static readonly AppraisalView NotReady = new(false, null, string.Empty, false, false);
 }
 
@@ -121,9 +126,10 @@ internal sealed class AppraisalWindow
         ImGui.InvisibleButton("##appr_drag", new Vector2(Math.Max(1, width - chipsW - pad), headH));
         _host.PanelDragWithLastItem();
         if (ImGui.IsItemClicked(ImGuiMouseButton.Right)) ImGui.OpenPopup(MenuId);
+        string how = v.Middle ? "Middle-click (or press your Appraise key on)" : "Press your Appraise key on";
         SafeImGui.SetItemTooltip(doc == null
-            ? "Middle-click anything in the world to appraise it here (your selection doesn't change), or select something yourself.\nThe bot's selections never change this window.\nDrag to move; Ctrl+wheel: bigger or smaller; right-click: the menu."
-            : $"{doc.Name}\nMiddle-click something else to appraise it; {(v.Pinned ? "pinned: your own clicks don't change it" : "your own clicks change it too")}.\nDrag to move; Ctrl+wheel: bigger or smaller; right-click: the menu.");
+            ? $"{how} anything to appraise it here (your selection doesn't change), or select something yourself.\nThe bot's selections never change this window.\nDrag to move; Ctrl+wheel: bigger or smaller; right-click: the menu."
+            : $"{doc.Name}\n{how} something else to appraise it; {(v.Pinned ? "pinned: your own clicks don't change it" : "your own clicks change it too")}.\nDrag to move; Ctrl+wheel: bigger or smaller; right-click: the menu.");
         Menu(v);
 
         Vector2 ip = origin + new Vector2(pad, pad);
@@ -149,15 +155,15 @@ internal sealed class AppraisalWindow
             _host.SetPanelPopOut(Title, RynthPanelPopOut.Toggle);
         chip.X -= Px(ChipSize) + Px(4);
         if (Chip("##appr_pin", RynthIcons.PushPin, chip, v.Pinned ? _accent : _faint,
-                v.Pinned ? "Pinned: only a middle-click changes this window. Click: follow your own clicks too."
-                         : "Follows your own clicks and middle-clicks. Click: pin it (only a middle-click changes it).", v.Pinned))
+                v.Pinned ? $"Pinned: only {AppraisalPickRule.PinnedBy(v.Trigger)} changes this window. Click: follow your own clicks too."
+                         : $"Follows your own clicks and {AppraisalPickRule.PinnedBy(v.Trigger)}. Click: pin it (only {AppraisalPickRule.PinnedBy(v.Trigger)} changes it).", v.Pinned))
             TogglePin?.Invoke();
         float textRight = chip.X - Px(6);
 
         if (doc == null)
         {
             Clip(dl, nf, Fs(nf), new Vector2(tx, ip.Y), _faint, "Appraisal", textRight - tx);
-            Clip(dl, kf, Fs(kf), new Vector2(tx, ip.Y + Fs(nf) + Px(2)), _faint, "Middle-click something in the world", right - tx);
+            Clip(dl, kf, Fs(kf), new Vector2(tx, ip.Y + Fs(nf) + Px(2)), _faint, v.Middle ? "Middle-click something in the world" : "Press your Appraise key on something", right - tx);
             Clip(dl, sf, Fs(sf), new Vector2(tx, ip.Y + icon - Fs(sf)), _faint, "or select it yourself: the bot's picks don't count", right - tx);
             ImGui.SetCursorScreenPos(origin);
             ImGui.Dummy(new Vector2(width, total));
@@ -343,14 +349,15 @@ internal sealed class AppraisalWindow
             if (ImGui.MenuItem("Appraise again", null, false, doc != null && !v.Gone)) Refresh?.Invoke();
             if (ImGui.MenuItem("Select it", null, false, doc != null && !v.Gone) && doc != null) Select?.Invoke(doc.Id);
             SafeImGui.SetItemTooltip("Make it the game's selection (as a click on it does).");
-            if (ImGui.MenuItem("Pinned (only a middle-click changes it)", null, v.Pinned)) TogglePin?.Invoke();
+            if (ImGui.MenuItem(v.Middle ? "Pinned (only a middle-click or your key changes it)" : "Pinned (only your Appraise key changes it)", null, v.Pinned)) TogglePin?.Invoke();
             if (ImGui.MenuItem("Show every property", null, _rawOpen, doc != null)) _rawOpen = !_rawOpen;
             if (ImGui.MenuItem(_popped ? "Dock back into the game window" : "Pop out of the game window"))
                 _host.SetPanelPopOut(Title, RynthPanelPopOut.Toggle);
             SafeImGui.SetItemTooltip(_popped ? "Back inside the game window, where it was." : "Its own window, which you can put on another screen (/rdef appraisal popout).");
             ImGui.Separator();
             if (ImGui.MenuItem("Hide the Appraisal window")) _host.SetPanelOpen(Title, RynthPanelOpen.Close);
-            SafeImGui.SetItemTooltip("/rdef appraisal shows it again; a middle-click on something does too.");
+            SafeImGui.SetItemTooltip(v.Middle ? "/rdef appraisal shows it again; a middle-click on something does too."
+                                      : "/rdef appraisal shows it again; your Appraise key on something does too.");
         }
         finally { ImGui.EndPopup(); }
     }

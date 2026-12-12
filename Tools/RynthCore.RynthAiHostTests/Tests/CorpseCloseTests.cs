@@ -46,6 +46,9 @@ internal static class CorpseCloseTests
         r.Add("loot timeout: an unheld stall (nothing to take, nothing held) still times the corpse out", UnheldStallStillTimesOut);
         r.Add("corpse close: the close is held back only when the next corpse can be claimed now (not while buffing), and a hold that starts later ends the wait", DeferredCloseNeedsClaimableCorpse);
         r.Add("corpse claim (R-20261204-051349-d8d0): a corpse the client still shows open but far off or nowhere is not claimed (logged once); one near is", StaleOpenNotClaimed);
+        r.Add("corpse walk-in (R-20261207-144507-c27d): Walk to Corpse Min off opens a far corpse at once (the server walks); on, RynthAi runs there and opens within Corpse Min", WalkToCorpseMin);
+        r.Add("corpse walk-in: a walk that stops getting closer is given up and the corpse is opened from there", WalkToCorpseMinStalls);
+        r.Add("corpse ranges: 0.25 yd and up are yards (Corpse Min 1 yd is 1 yd, not 240); under 0.25 is VTank's landblock fraction", CorpseRangeUnits);
     }
 
     private static long _now;
@@ -206,6 +209,92 @@ internal static class CorpseCloseTests
         bot.Tick();
         Check.Eq(bot.Get<int>("_openedContainerId"), unchecked((int)CorpseA), "1 m off: claimed");
         Check.True(Logged("reconciled open corpse"), "as a reconcile");
+    });
+
+    // A small character stopped too far from the corpse after the server's walk (R-20261207-144507-c27d):
+    // Walk to Corpse Min (off by default) has RynthAi run the character to within Corpse Min first.
+    private static void WalkToCorpseMin() => Clocked(() =>
+    {
+        // Off (the default): the far corpse is used at once and RynthAi doesn't move the character.
+        World(twoCorpses: false);
+        FakeHost.Positions[CorpseA] = (Me0.Cell, Me0.X + 6f, Me0.Y, Me0.Z);
+        var host = FakeHost.Create(Player);
+        var bot = new Bot(host);
+        Check.False(bot.S.WalkToCorpseMin, "off by default");
+        bot.Create(CorpseA, GemA);
+        bot.TickFor(100);
+        Check.True(FakeHost.Uses.Contains(CorpseA), "off: the corpse 6 m off is used at once");
+        Check.False(FakeHost.AutoRunCalls.Contains(true), "off: no autorun of ours");
+
+        // On: no use while farther than Corpse Min; RynthAi runs toward the corpse.
+        World(twoCorpses: false);
+        FakeHost.Positions[CorpseA] = (Me0.Cell, Me0.X + 6f, Me0.Y, Me0.Z);
+        FakeHost.HeadingDeg = 90;   // facing the corpse (east)
+        host = FakeHost.Create(Player);
+        bot = new Bot(host);
+        bot.S.WalkToCorpseMin = true;
+        bot.S.CorpseApproachRangeMin = 1.5;   // yards (1.37 m)
+        bot.Create(CorpseA, GemA);
+        for (int i = 0; i < 20; i++)
+        {
+            _now += 20;
+            float x = Me0.X + 0.15f * i;      // the character runs east, closing in
+            FakeHost.Positions[Player] = (Me0.Cell, x, Me0.Y, Me0.Z);
+            FakeHost.PlayerPose = FakeHost.Positions[Player];
+            bot.Tick();
+        }
+        Check.False(FakeHost.Uses.Contains(CorpseA), "on: not used while farther than Corpse Min");
+        Check.True(FakeHost.AutoRun, "on: RynthAi runs the character toward it");
+        Check.True(Logged($"walking to 0x{CorpseA:X8}"), "the walk is logged");
+
+        FakeHost.Positions[Player] = (Me0.Cell, Me0.X + 5.0f, Me0.Y, Me0.Z);   // 1 m off, inside 1.5 yd
+        FakeHost.PlayerPose = FakeHost.Positions[Player];
+        bot.TickFor(100);
+        Check.False(FakeHost.AutoRun, "arrived: the run stops");
+        Check.True(FakeHost.Uses.Contains(CorpseA), "arrived: the corpse is opened");
+    });
+
+    // The Settings page offers 0.5 and 1 yd for Corpse Min; they were read as landblock fractions
+    // (120 and 240 yd) and Min fell back to Max, so a close approach couldn't be set.
+    private static void CorpseRangeUnits()
+    {
+        Check.Near(LootBaseline.RangeYards(1.0, 2.0), 1.0, 1e-9, "1 yd stays 1 yd");
+        Check.Near(LootBaseline.RangeYards(0.5, 2.0), 0.5, 1e-9, "0.5 yd stays 0.5 yd");
+        Check.Near(LootBaseline.RangeYards(0.0125, 2.0), 3.0, 1e-9, "a VTank fraction 0.0125 is 3 yd");
+        Check.Near(LootBaseline.RangeYards(0, 2.0), 2.0, 1e-9, "unset falls back");
+        Check.Near(LootBaseline.RangeYards(12, 10.0), 12, 1e-9, "12 yd stays 12 yd");
+
+        Clocked(() =>
+        {
+            World(twoCorpses: false);
+            FakeHost.Positions[CorpseA] = (Me0.Cell, Me0.X + 3f, Me0.Y, Me0.Z);
+            FakeHost.HeadingDeg = 90;
+            var bot = new Bot(FakeHost.Create(Player));
+            bot.S.WalkToCorpseMin = true;
+            bot.S.CorpseApproachRangeMin = 1.0;   // yards
+            bot.Create(CorpseA, GemA);
+            bot.TickFor(200);
+            Check.False(FakeHost.Uses.Contains(CorpseA), "Corpse Min 1 yd: a corpse 3 m off is walked to first");
+            Check.True(FakeHost.AutoRun, "running toward it");
+        });
+    }
+
+    private static void WalkToCorpseMinStalls() => Clocked(() =>
+    {
+        World(twoCorpses: false);
+        FakeHost.Positions[CorpseA] = (Me0.Cell, Me0.X + 6f, Me0.Y, Me0.Z);
+        FakeHost.HeadingDeg = 90;
+        var host = FakeHost.Create(Player);
+        var bot = new Bot(host);
+        bot.S.WalkToCorpseMin = true;
+        bot.Create(CorpseA, GemA);
+        bot.TickFor(RynthAiPlugin.WalkInStallMs - 500);   // the character never moves (a fence)
+        Check.False(FakeHost.Uses.Contains(CorpseA), "still walking just under the stall limit");
+        Check.True(FakeHost.AutoRun, "running toward it meanwhile");
+        bot.TickFor(1000);
+        Check.True(Logged("stopped getting closer"), "the stalled walk is given up (logged)");
+        Check.True(FakeHost.Uses.Contains(CorpseA), "and the corpse is used from where the character stands");
+        Check.False(FakeHost.AutoRun, "with our run stopped (it would cancel the server's walk)");
     });
 
     private static void NextCorpseWithoutClose() => Clocked(() =>

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using RynthCore.Plugin.RynthDefective.Appraisal;
 using RynthCore.Plugin.RynthDefective.Model;
+using RynthCore.PluginSdk;
 
 namespace RynthDefective.Tests
 {
@@ -111,6 +112,19 @@ namespace RynthDefective.Tests
             var c = Lines(pd, "Character");
             Check(c.Contains("Title: the Bold") && c.Contains("Player Killer") && c.Contains("Allegiance: Test Allegiance") && c.Contains("Rank: 5"), "character lines: " + string.Join(" | ", c));
 
+            // Ratings on a player (the identify's totals) with Vitality, the worn gear's max health (2026-12-11).
+            Check(!c.Any(l => l.StartsWith("Ratings:", StringComparison.Ordinal)), "no ratings known: no ratings line");
+            p.Ints[307] = 41; p.Ints[308] = 16; p.Ints[379] = 23; p.Ints[381] = 0;
+            c = Lines(AppraisalText.Build(p), "Character");
+            Check(c.Contains("Ratings: Damage 41, Damage Resist 16, Vitality 23"), "player ratings with Vitality: " + string.Join(" | ", c));
+            var vp = Item(0x10, (25, 50), (379, 7));
+            vp.IsPlayer = true;
+            Check(Lines(AppraisalText.Build(vp), "Character").Contains("Ratings: Vitality 7"), "Vitality alone");
+
+            // Gear with Vitality: "Vitality +4" among the item's ratings.
+            var amulet = Item(0x8, (379, 4), (370, 1));
+            Check(Lines(AppraisalText.Build(amulet), "Properties").Contains("Ratings: Damage +1, Vitality +4"), "gear Vitality: " + string.Join(" | ", Lines(AppraisalText.Build(amulet), "Properties")));
+
             var unknown = Item(0x10);
             unknown.Identified = false;
             AppraisalDoc ud = AppraisalText.Build(unknown);
@@ -146,6 +160,39 @@ namespace RynthDefective.Tests
             Eq(ints, o.Ints.Count, "every int listed once");
             string text = d.ToText();
             Check(text.StartsWith("Test Item", StringComparison.Ordinal) && text.Contains("Value: 10") && text.Contains("A long description."), "copy as text");
+        }
+
+        private static void AppraiseTrigger()
+        {
+            // Which picks the window takes (2026-12-11: a middle button mapped to autorun, appraising by key).
+            var M = AppraisalTrigger.MiddleClick; var N = AppraisalTrigger.None;
+            Check(AppraisalPickRule.Decide(RynthPickKind.MiddleClick, false, M) == new AppraisalPickRule.Decision(true, true), "middle click trigger: a middle-click takes and opens");
+            Check(AppraisalPickRule.Decide(RynthPickKind.MiddleClick, true, M) == new AppraisalPickRule.Decision(true, true), "pinned: a middle-click still changes it");
+            Check(!AppraisalPickRule.Decide(RynthPickKind.MiddleClick, false, N).Take, "trigger none: a middle-click is left alone");
+            Check(!AppraisalPickRule.Decide(RynthPickKind.MiddleClick, true, N).Take, "trigger none, pinned: left alone");
+            foreach (var t in new[] { M, N })
+                foreach (bool pinned in new[] { false, true })
+                    Check(AppraisalPickRule.Decide(RynthPickKind.Hotkey, pinned, t) == new AppraisalPickRule.Decision(true, true), $"the Appraise key: always takes and opens ({t}, pinned {pinned})");
+            Check(AppraisalPickRule.Decide(RynthPickKind.Selected, false, N) == new AppraisalPickRule.Decision(true, false), "own selection: taken, the window not opened");
+            Check(!AppraisalPickRule.Decide(RynthPickKind.Selected, true, M).Take, "own selection while pinned: not taken");
+            Check(!AppraisalPickRule.Decide(RynthPickKind.None, false, M).Take && !AppraisalPickRule.Decide((RynthPickKind)9, false, M).Take, "unknown kinds: ignored");
+
+            Check(AppraisalPickRule.TryParse("none", out AppraisalTrigger p1) && p1 == N, "parse none");
+            Check(AppraisalPickRule.TryParse(" Middle ", out AppraisalTrigger p2) && p2 == M, "parse middle");
+            Check(AppraisalPickRule.TryParse("key", out AppraisalTrigger p3) && p3 == N, "parse key");
+            Check(!AppraisalPickRule.TryParse("sideways", out _), "parse junk");
+            Check(AppraisalPickRule.Names.Length == 2 && AppraisalPickRule.Names[(int)M] == "Middle click", "settings list in enum order");
+            Check(AppraisalPickRule.PinnedBy(N) == "your Appraise key", "pinned words with none");
+
+            DefCommand c = DefCommandParser.Parse("appraisal trigger none");
+            Check(c.Verb == DefVerb.Appraisal && c.Text == "trigger none", "/rdef appraisal trigger none");
+
+            // The trigger, in the character's file; a file from before (or a bad number) is the middle click.
+            var d = new DefData();
+            d.Settings.AppraisalTrigger = N;
+            Check(DefStore.Parse(System.Text.Json.JsonDocument.Parse(DefStore.ToJson(d)).RootElement).Settings.AppraisalTrigger == N, "trigger none: saved and read");
+            Check(DefStore.Parse(System.Text.Json.JsonDocument.Parse("{\"settings\":{\"quantityBox\":true}}").RootElement).Settings.AppraisalTrigger == M, "a file from before: middle click");
+            Check(DefStore.Parse(System.Text.Json.JsonDocument.Parse("{\"settings\":{\"appraisalTrigger\":7}}").RootElement).Settings.AppraisalTrigger == M, "a bad number: middle click");
         }
 
         private static void AppraiseCommand()

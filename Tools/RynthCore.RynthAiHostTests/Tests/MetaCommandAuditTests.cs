@@ -207,6 +207,7 @@ internal static class MetaCommandAuditTests
             FakeHost.Names[id] = name;
             FakeHost.Positions[id] = (Lb | 0x1C, 96f, y, 0f);
             FakeHost.ItemTypes[id] = 0x10;
+            FakeHost.Bitfields[id] = 0x10;   // attackable (and the host answers bitfields: the player check below)
         }
         var p = new RynthAiPlugin();
         var s = new LegacyUiSettings { MeleeAttackHeight = 2, MeleeAttackPower = 60 };
@@ -247,6 +248,18 @@ internal static class MetaCommandAuditTests
         Check.Eq(FakeHost.AttackCalls[^1].Target, FarMob, "the selected monster");
         Mt("/mt attack_melee closest");
         Check.Eq(FakeHost.AttackCalls[^1].Target, NearMob, "closest: the closest one, whatever is selected");
+
+        // A player the cache files as a monster (a 2026-12-05 Discord report, a PvP server) is
+        // never the one attacked: not as the closest, not as the selection.
+        FakeHost.Bitfields[NearMob] = 0x18;   // the player flag
+        Mt("/mt attack_melee closest");
+        Check.Eq(FakeHost.AttackCalls[^1].Target, FarMob, "closest skips the player");
+        FakeHost.SelectedItem = NearMob;
+        int before = FakeHost.AttackCalls.Count;
+        Mt("/mt attack_melee");
+        Check.Eq(FakeHost.AttackCalls.Count, before + 1, "one attack");
+        Check.Eq(FakeHost.AttackCalls[^1].Target, FarMob, "a selected player isn't attacked: the closest monster is");
+        FakeHost.Bitfields[NearMob] = 0x10;
 
         Check.True(Mt("/mt attack_melee banana"), "a wrong word is handled");
         Check.True(FakeHost.Chat.Any(c => c.Contains("Usage: /mt attack_melee")), "with the usage");

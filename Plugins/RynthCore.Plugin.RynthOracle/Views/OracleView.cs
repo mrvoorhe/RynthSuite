@@ -12,8 +12,8 @@ internal sealed partial class OracleView
     public const string TabQuests = "Quests", TabGuide = "Guide", TabCharacter = "Character",
         TabSkills = "Skills", TabAttributes = "Attributes", TabProgress = "Progress",
         TabAugs = "Augs", TabSociety = "Society",
-        TabTitles = "Titles", TabVoid = "Void", TabFellowship = "Fellowship",
-        TabAbout = "About";
+        TabTitles = "Titles", TabCantrips = "Cantrips", TabVoid = "Void", TabFellowship = "Fellowship",
+        TabAsk = "Ask", TabAbout = "About";
     // The Markers tab (and the Legendary tracker) are rows of the Quests tab: QuestsTab.cs,
     // ShowTrackers, /ro markers. A saved tab name of an old tab falls back to Quests (see Tab).
     // A server's own pages are its server plugin's: Conquest's and Aelrynth's since 2026-10-20,
@@ -59,10 +59,16 @@ internal sealed partial class OracleView
                 () => "Re-reads your society standing from the game and sends /myquests for today's ribbons and quest timers."),
             new(TabTitles, DrawTitles, false, RefreshTitles,
                 () => "Re-reads the titles you hold from the game."),
+            // A reference list (2026-12-11, R-20261211-011643-6f8b), shown logged out too.
+            new(TabCantrips, DrawCantrips, false, RefreshCantrips,
+                () => "Reads the cantrip list from the spell table again."),
             new(TabVoid, DrawVoid, true, RefreshVoid,
                 () => "Re-reads your buffs from the game and drops the spell timers that ran out."),
             new(TabFellowship, DrawFellowship, false, RefreshFellowship,
                 () => "Re-reads the fellowship and its members from the game."),
+            // Ask (2026-12-11): a question matched against RynthOracle's own quest notes (Views\AskTab.cs).
+            new(TabAsk, DrawAsk, false, RefreshAsk,
+                () => "Rebuilds the search notes from the quest list and the quest guide now."),
             new(TabAbout, DrawAbout, false, RefreshAbout,
                 () => "Loads the quest list and server pack from their files again and asks RynthCore which server this is."),
         };
@@ -117,7 +123,7 @@ internal sealed partial class OracleView
         }
         w.Separator();
 
-        if (!_c.InWorld && tab != TabAbout)
+        if (!_c.InWorld && tab != TabAbout && tab != TabCantrips)
         {
             w.TextDisabled("Log in to a character to see this page.");
             return;

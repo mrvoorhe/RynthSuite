@@ -964,6 +964,21 @@ public static unsafe class PluginExports
         return newPtr;
     }
 
+    private static IntPtr _mobLocationsPathPtr = IntPtr.Zero;
+
+    /// <summary>
+    /// RynthCore's World Map (Show > Mobs) and Atlas (type Mob), 2026-12-11: the full path of this
+    /// server's monster location file (CreatureData\&lt;server&gt;\mob_locations.json), UTF-8; "" while the
+    /// server isn't known (before login, after logout). The engine reads that one file, off its render
+    /// thread, when it changes. Frees the previous buffer on the next call (the UI data hub is the caller).
+    /// </summary>
+    [UnmanagedCallersOnly(EntryPoint = "RynthPluginGetMobLocationsPath", CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static IntPtr GetMobLocationsPath()
+    {
+        try { return Utf8Swap(ref _mobLocationsPathPtr, Runtime.Plugin?.MobLocationsPathForEngine() ?? string.Empty); }
+        catch { return IntPtr.Zero; }
+    }
+
     private static IntPtr _sectionsPtr = IntPtr.Zero;
     private static string? _sectionsJson;
 

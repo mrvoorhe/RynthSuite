@@ -960,8 +960,41 @@ public partial class CombatManager : IDisposable
     private void NoteReclaimAlive(int id)
     {
         if (id == 0 || id != _reclaimSurvivorId) return;
-        if ((TargetClock() - _reclaimSwapAt).TotalMilliseconds > ReclaimWindowMs) { ClearReclaim(); return; }
+        if (ReclaimElapsedMs(TargetClock()) > ReclaimWindowMs) { ClearReclaim(); return; }
         _reclaimReady = true;
+    }
+
+    // The reclaim window counts the time target selection runs, not time combat didn't have the
+    // tick (R-20261211-144156-c154): the survivor was known alive 2 s after the swap, then a heal
+    // hold kept combat off the tick for 22 s, the window ran out unseen, and the guard left at 9%
+    // waited 37 s while the bot fought the fresh one. A gap this long between two selections is
+    // a pause (selection runs every combat tick, tens of ms apart): the window is moved on by it.
+    private DateTime _lastSelectionAt = DateTime.MinValue;
+    internal const double SelectionPauseMs = 1500;
+
+    private void PauseReclaimWindowOverGap()
+    {
+        DateTime now = TargetClock();
+        if (_reclaimSurvivorId != 0 && _lastSelectionAt != DateTime.MinValue && _reclaimSwapAt != DateTime.MinValue)
+        {
+            TimeSpan gap = now - _lastSelectionAt;
+            if (gap.TotalMilliseconds > SelectionPauseMs && _lastSelectionAt >= _reclaimSwapAt)
+                _reclaimSwapAt += gap;
+        }
+        _lastSelectionAt = now;
+    }
+
+    /// <summary>Time since the predicted-kill swap that counts for the reclaim window: a pause in
+    /// target selection still going on (not yet moved past by PauseReclaimWindowOverGap) is left out.</summary>
+    private double ReclaimElapsedMs(DateTime now)
+    {
+        double elapsed = (now - _reclaimSwapAt).TotalMilliseconds;
+        if (_lastSelectionAt != DateTime.MinValue && _lastSelectionAt >= _reclaimSwapAt)
+        {
+            double idle = (now - _lastSelectionAt).TotalMilliseconds;
+            if (idle > SelectionPauseMs) elapsed -= idle;
+        }
+        return elapsed;
     }
 
     private void ClearReclaim()
@@ -982,7 +1015,7 @@ public partial class CombatManager : IDisposable
     {
         back = default;
         if (_reclaimSurvivorId == 0) return null;
-        if ((now - _reclaimSwapAt).TotalMilliseconds > ReclaimWindowMs) { ClearReclaim(); return null; }
+        if (ReclaimElapsedMs(now) > ReclaimWindowMs) { ClearReclaim(); return null; }
         if (!_reclaimReady || _lockByPlayer || _lockedTargetId == 0 || _lockedTargetId != _reclaimFromId) return null;
         bool found = false;
         foreach (var c in _scannedTargets)
@@ -2404,7 +2437,7 @@ public partial class CombatManager : IDisposable
         }
         else
         {
-            _host.WriteToChat($"[RynthAi] {what}: {_pendingDebuffKey} — recasting", 2);
+            RoutineChat.Write(_host, _settings.ChatCasting, $"[RynthAi] {what}: {_pendingDebuffKey} — recasting", 2);
         }
         _waitingForDebuffResult = false;
         _lastSpellCast = RynthClock.Now;
@@ -3116,6 +3149,7 @@ public partial class CombatManager : IDisposable
                 string what = CurrentCombatMode == CombatMode.Magic ? "casts" : "attacks";
                 _host.WriteToChat($"[RynthAi] {_consecutiveCastMisses} {what} with no damage — blacklisting 0x{(uint)tid:X8}", 2);
                 _consecutiveCastMisses = 0;
+                ForgetScanned(tid);   // off the scan list too (see the target check in Think)
                 if (tid == activeTargetId)
                     DropTarget($"blacklisted after {_settings.BlacklistAttempts} no-damage {what}");
             }
@@ -4277,8 +4311,23 @@ public partial class CombatManager : IDisposable
             var target = _worldFilter[activeTargetId];
             bool blacklisted = _blacklistManager.IsBlacklisted(activeTargetId);
 
+            // A blacklisted or out-of-range target leaves the scan list as well: the list is
+            // refreshed every SCAN_INTERVAL_MS, and the pick below took it again from the old list
+            // the same tick, three or four times over before the next scan (R-20261208-115014-ac58:
+            // a target blacklisted at once locked again; R-20261211-062214-90fb: a monster that ran
+            // to 8.5 m locked again "closest: 3.9 m" and dropped "out of range", over and over).
             if (blacklisted)
+            {
+                ForgetScanned(activeTargetId);
                 DropTarget("blacklisted");
+            }
+            // Found out to be a player or a player's pet after it was locked (its player flag or pet
+            // owner came later): dropped before any attack, melee and missile included, not only magic.
+            else if (IsPlayerOrPet != null && IsPlayerOrPet(activeTargetId))
+            {
+                ForgetScanned(activeTargetId);
+                DropTarget("a player or a player's pet: never fought");
+            }
             else if (target != null && activeTargetId != ForcedTargetId && PriorityOf(activeTargetId) <= 0)
             {
                 // The rule says ignore (it changed, or the rule cache caught up).
@@ -4299,7 +4348,10 @@ public partial class CombatManager : IDisposable
             }
             else if (target != null && !KiteActive &&
                      _worldFilter.Distance(_host.GetPlayerId() == 0 ? 0 : (int)_host.GetPlayerId(), activeTargetId) > disengageLimit)
+            {
+                ForgetScanned(activeTargetId);
                 DropTarget("out of range");
+            }
             // If target == null here it's a transient world-filter miss — keep the lock,
             // the stillScanned grace period below will handle a truly dead/vanished mob.
         }
@@ -5534,6 +5586,7 @@ public partial class CombatManager : IDisposable
     /// </summary>
     public void HandleCombatTrigger()
     {
+        PauseReclaimWindowOverGap();
         FollowHeldSelection();   // Fight the monster I select: one selected before it could be followed
         if (_scannedTargets.Count == 0) return;
         if (TryLockForcedTarget()) return;   // Target lock (/ra targetlock): CombatManager.TargetLock.cs
@@ -8939,7 +8992,7 @@ public partial class CombatManager : IDisposable
             _pendingDebuffFromPass = false;
             _waitingForDebuffResult = true;
             _pendingDebuffCastTime = RynthClock.Now;
-            _host.WriteToChat($"[RynthAi] {(renewal ? "Renewing" : "Casting")}: {debuffKey} (T{castTier}) on {targetName}", 5);
+            RoutineChat.Write(_host, _settings.ChatCasting, $"[RynthAi] {(renewal ? "Renewing" : "Casting")}: {debuffKey} (T{castTier}) on {targetName}", 5);
             return true;
         }
         catch { return false; }
@@ -9177,7 +9230,7 @@ public partial class CombatManager : IDisposable
                 _invNamesLower.Add(wo.Name.ToLowerInvariant());
     }
 
-    private int CountMonstersInRange(double rangeYards)
+    internal int CountMonstersInRange(double rangeYards)
     {
         if (_playerId == 0) return 0;
         int pid = (int)_playerId;
@@ -9185,6 +9238,9 @@ public partial class CombatManager : IDisposable
         foreach (var wo in _worldFilter.GetLandscape())
         {
             if (wo.ObjectClass != AcObjectClass.Monster) continue;
+            // Players and their pets the cache files as monsters (a 2026-12-05 Discord report, a PvP
+            // server): never counted, so a crowd of them doesn't make a ring due, the ring that would hit them.
+            if (wo.Id == pid || (IsPlayerOrPet != null && IsPlayerOrPet(wo.Id))) continue;
             // Only a known-dead monster is skipped. An unknown health (-1) is a living monster we
             // haven't selected: ACE sends health only for the selected target, so skipping those
             // left the count at about 1 and a ring was never due (2026-10-14).

@@ -413,6 +413,9 @@ public sealed partial class RynthAiPlugin
         foreach (int id in _corpseMatchedIds)
         {
             if (_corpseCappedIds.Contains(id)) continue;
+            // An item the server refused as not there (a ghost) is not loot that could not be taken
+            // (R-20261212-181747-29b0): it must not count toward "none was picked up".
+            if (_corpseGoneIds.Contains(id)) continue;
             wanted++;
             if (first.Length == 0) first = ItemToolName(id);
         }

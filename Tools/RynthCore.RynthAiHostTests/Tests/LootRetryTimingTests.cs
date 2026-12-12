@@ -49,6 +49,8 @@ internal static class LootRetryTimingTests
         r.Add("loot pickup, main pack full (2026-11-30 03:22): with no timed re-walk of the inventory, the gem after the one that took the last main-pack slot sees it full and goes to the side pack (a landed pickup marks the list stale)", FullMainPackQuickPickupsSeeTheLastLanding);
         r.Add("loot retry (R-20261029-122319-321f): an item that lands late, after its pack was given up on, un-marks that pack", LateLandingUnmarks);
         r.Add("loot retry (R-20261029-122319-321f): a refusal on arrival is 'too busy' (free resend), one after the pickup is the pack's answer", RefusalTiming);
+        r.Add("loot retry (R-20261212-181747-29b0): the same quick no-code refusal twice (no 0x1D) is the server refusing the item: one free resend, then it is left, marked gone, not counted as wanted", GhostRefusedTwiceIsGone);
+        r.Add("loot retry (R-20261212-181747-29b0): a real 'too busy' (0x1D beside the no-code refusal) keeps its free resends, however often", RealBusyKeepsFreeResends);
         r.Add("loot retry (R-20261029-122319-321f): the answer wait grows with the server's measured answers, within 4-8 s", AnswerWaitAdapts);
         r.Add("loot retry (R-20261029-122319-321f): PackRefusals keeps confirmed marks and drops the unconfirmed ones with the item", PackRefusalMarks);
         r.Add("loot pickup timer (#rynth-issues 'Stopped looting'): a treasure map the server refuses (quest timer, no object named) is left after one try; the next item is picked up and the corpse completes", QuestTimerMapFirst);
@@ -713,6 +715,52 @@ internal static class LootRetryTimingTests
         Check.Eq(bot.Get<int>("_currentLootItemMoveAttempts"), 2, "counted as a try");
         Check.True(Logged("retrying use for 0x80263141 attempt 2 (last: refused"), "logged as refused after its pickup ran");
         Check.Eq(bot.Get<int>("_currentLootItemDestRefusals"), 1, "and it counts against the main pack (the busy one does not)");
+    });
+
+    // R-20261212-181747-29b0: a ghost item in a regenerated chest was answered "Source item not found!"
+    // (a transient string) and an InventoryServerSaveFailed with no code, 50-160 ms after each send, and
+    // was sent 6 times a cycle. ACE's real busy answer has a 0x1D beside it.
+    private static void GhostRefusedTwiceIsGone() => Clocked(() =>
+    {
+        const uint G1 = 0x80263151;
+        World(sidePack: false, G1);
+        var bot = Open(new SlowAce(), sidePack: false, G1);
+        bot.Sim = null;
+        bot.TickUntil(() => bot.MovesOf(G1) > 0, 2000);
+        Check.Eq(bot.MovesOf(G1), 1, "the move is sent");
+
+        bot.Tick();
+        FakeHost.WeenieError(0, 0x00A0, G1);   // save-failed, no code, no 0x1D
+        bot.TickUntil(() => bot.MovesOf(G1) > 1, 1000);
+        Check.Eq(bot.MovesOf(G1), 2, "the first one is still given one free resend");
+
+        bot.Tick();
+        FakeHost.WeenieError(0, 0x00A0, G1);   // the same again, at once
+        bot.TickUntil(() => false, 4000);
+        Check.Eq(bot.MovesOf(G1), 2, "no third send: the server refuses the item");
+        Check.True(Logged("0x80263151") && Logged("times at once, with no error code"), "the give-up is logged with the reason");
+        Check.True(bot.Get<HashSet<int>>("_corpseGoneIds").Contains(unchecked((int)G1)), "the item is marked gone, for the chest looter's tally");
+        Check.True(bot.Completed, "the corpse goes on to finish without it");
+        Check.Eq(bot.Get<int>("_currentLootItemDestRefusals"), 0, "no pack is blamed");
+    });
+
+    private static void RealBusyKeepsFreeResends() => Clocked(() =>
+    {
+        const uint G1 = 0x80263152;
+        World(sidePack: false, G1);
+        var bot = Open(new SlowAce(), sidePack: false, G1);
+        bot.Sim = null;
+        bot.TickUntil(() => bot.MovesOf(G1) > 0, 2000);
+        for (int n = 2; n <= 3; n++)
+        {
+            bot.Tick();
+            FakeHost.WeenieError(0x1D);
+            FakeHost.WeenieError(0, 0x00A0, G1);
+            bot.TickUntil(() => bot.MovesOf(G1) >= n, 1000);
+            Check.Eq(bot.MovesOf(G1), n, $"busy refusal {n - 1}: resent free");
+        }
+        Check.False(Logged("times at once, with no error code"), "a busy refusal is never taken for a refused item");
+        Check.Eq(bot.Get<int>("_currentLootItemMoveAttempts"), 1, "none of those resends cost one of the 3 tries");
     });
 
     // ── 6. The wait itself ────────────────────────────────────────────────────

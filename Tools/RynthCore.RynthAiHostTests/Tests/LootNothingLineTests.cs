@@ -42,6 +42,7 @@ internal static class LootNothingLineTests
         r.Add("nothing to loot: a chest whose only match is a Keep # at its count ends with 'you already have enough'", CappedChestSaysNothingToLoot);
         r.Add("nothing to loot: a corpse with no matching item keeps 'matches the loot profile'", NoMatchKeepsOldLine);
         r.Add("nothing to loot: a corpse whose only match is a mana stone at its keep count ends with 'you already have enough'", CappedManaStoneSaysNothingToLoot);
+        r.Add("nothing to loot: with Show Loot Details turned off the end line goes to the log and the meta engine, not chat", DetailsOffGoesToLogAndMeta);
     }
 
     // ── Clock and world ───────────────────────────────────────────────────────
@@ -91,7 +92,7 @@ internal static class LootNothingLineTests
         public readonly RynthAiPlugin P = new();
         public readonly LegacyUiSettings S = new()
         {
-            IsMacroRunning = true, EnableLooting = true, EnableCombat = false, LootOwnership = 0,
+            IsMacroRunning = true, EnableLooting = true, ChatLootDetails = true, EnableCombat = false, LootOwnership = 0,
             LootContentSettleMs = 0, LootEmptyCorpseMs = 0, StopLootingWhenPackFull = false,
         };
         public readonly WorldObjectCache Cache;
@@ -246,5 +247,27 @@ internal static class LootNothingLineTests
         Check.True(Said("Mana stone match: 'Mana Stone' (have 1/1)"), $"the stone is left at its keep count ({ChatDump()})");
         Check.False(FakeHost.ExternalMoves.Any(m => m.Id == Stone), "the stone stays on the corpse");
         Check.True(Said("[RynthAi] Nothing to loot on Corpse of Brier Wasp: 1 " + Enough), $"the end says there was nothing to loot ({ChatDump()})");
+    });
+
+    // The chat pass (2026-12-11): loot details turned off leave chat; a meta's chat rule on
+    // "Nothing on " (RynthSelfTest's looting check) still sees the line, through RoutineChat.MetaFeed.
+    private static void DetailsOffGoesToLogAndMeta() => Clocked(() =>
+    {
+        Check.True(new LegacyUiSettings().ChatLootDetails, "Show Loot Details is on by default");
+        var fed = new List<string>();
+        var oldFeed = RoutineChat.MetaFeed;
+        try
+        {
+            LootCorpse(keepOne: false, gemInPack: false, bot =>
+            {
+                bot.S.ChatLootDetails = false;
+                RoutineChat.MetaFeed = (line, _) => fed.Add(line);
+            });
+        }
+        finally { RoutineChat.MetaFeed = oldFeed; }
+        const string Line = "[RynthAi] Nothing on Corpse of Brier Wasp matches the loot profile.";
+        Check.False(Said("Nothing on Corpse of Brier Wasp"), $"not in chat ({ChatDump()})");
+        Check.True(FakeHost.Logs.Contains(Line), "in the log");
+        Check.True(fed.Contains(Line), "and the meta engine got it");
     });
 }

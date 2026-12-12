@@ -74,6 +74,9 @@ namespace RynthOracle.Tests
             QuestGuideInterface();
             WikiFeed();
             GuideTab();
+            AskSearch();
+            AskAiMode();
+            CantripsTab();
             Console.WriteLine($"{_pass} passed, {_fail} failed");
             return _fail == 0 ? 0 : 1;
         }

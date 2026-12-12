@@ -40,6 +40,16 @@ internal sealed class OracleSettings
     public bool WikiFeedDaily = true;
     /// <summary>The Guide tab's "Hide done" (quests with nothing to do now).</summary>
     public bool GuideHideDone;
+    /// <summary>
+    /// The Ask tab's AI answers (Data\AskAi.cs). OFF by default: nothing is sent until the player turns it on and saves
+    /// their own key; the tab says what is sent and to where.
+    /// </summary>
+    public bool AskAiOn;
+    /// <summary>The OpenAI-compatible base URL ("/chat/completions" is added).</summary>
+    public string AskAiBaseUrl = Data.AskAiClient.DefaultBaseUrl;
+    public string AskAiModel = Data.AskAiClient.DefaultModel;
+    /// <summary>The player's API key, encrypted for this Windows user (DPAPI, AskKeyStore) as base64; "" none. Never the key itself.</summary>
+    public string AskAiKey = "";
 
     /// <summary>Where the tests keep the settings file (a scratch path); null means the rynthoracle.json in RynthCore's %APPDATA% folder.</summary>
     internal static string? PathOverride;
@@ -52,6 +62,7 @@ internal sealed class OracleSettings
     {
         "readQuestsAtLogin", "hideOwnQuestReplies", "checkQuestListDaily", "lastQuestListCheck", "autoShowVoidWindow",
         "mainWindowOpen", "questTimersOpen", "alertTimers", "alertAllTimers", "tabName", "wikiFeedOn", "wikiFeedDaily", "guideHideDone",
+        "askAiOn", "askAiBaseUrl", "askAiModel", "askAiKey",
     };
     // "conquestAutoDeposit" moved to RynthConquest (2026-10-20), which takes it over from this file once;
     // it is kept here (as any value this version doesn't use) until then.
@@ -84,6 +95,10 @@ internal sealed class OracleSettings
             WikiFeedOn = Bool(r, "wikiFeedOn", WikiFeedOn);
             WikiFeedDaily = Bool(r, "wikiFeedDaily", WikiFeedDaily);
             GuideHideDone = Bool(r, "guideHideDone", GuideHideDone);
+            AskAiOn = Bool(r, "askAiOn", AskAiOn);
+            AskAiBaseUrl = Str(r, "askAiBaseUrl", AskAiBaseUrl);
+            AskAiModel = Str(r, "askAiModel", AskAiModel);
+            AskAiKey = Str(r, "askAiKey", AskAiKey);
             if (r.TryGetProperty("tabName", out JsonElement t) && t.ValueKind == JsonValueKind.String) TabName = t.GetString() ?? TabName;
             if (r.TryGetProperty("lastQuestListCheck", out JsonElement c) && c.ValueKind == JsonValueKind.String
                 && DateTime.TryParse(c.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out DateTime when))
@@ -113,6 +128,10 @@ internal sealed class OracleSettings
             sb.Append("  \"wikiFeedOn\": ").Append(WikiFeedOn ? "true" : "false").Append(",\n");
             sb.Append("  \"wikiFeedDaily\": ").Append(WikiFeedDaily ? "true" : "false").Append(",\n");
             sb.Append("  \"guideHideDone\": ").Append(GuideHideDone ? "true" : "false").Append(",\n");
+            sb.Append("  \"askAiOn\": ").Append(AskAiOn ? "true" : "false").Append(",\n");
+            sb.Append("  \"askAiBaseUrl\": \"").Append(JsonEncodedText.Encode(AskAiBaseUrl).ToString()).Append("\",\n");
+            sb.Append("  \"askAiModel\": \"").Append(JsonEncodedText.Encode(AskAiModel).ToString()).Append("\",\n");
+            sb.Append("  \"askAiKey\": \"").Append(JsonEncodedText.Encode(AskAiKey).ToString()).Append("\",\n");
             sb.Append("  \"tabName\": \"").Append(JsonEncodedText.Encode(TabName).ToString()).Append('"');
             foreach ((string name, string raw) in _kept)
                 sb.Append(",\n  \"").Append(JsonEncodedText.Encode(name).ToString()).Append("\": ").Append(raw);
@@ -127,6 +146,9 @@ internal sealed class OracleSettings
             // Settings are a convenience; a failed write keeps the old file.
         }
     }
+
+    private static string Str(JsonElement r, string name, string fallback) =>
+        r.TryGetProperty(name, out JsonElement v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? fallback : fallback;
 
     private static bool Bool(JsonElement r, string name, bool fallback) =>
         r.TryGetProperty(name, out JsonElement v) && (v.ValueKind == JsonValueKind.True || v.ValueKind == JsonValueKind.False)

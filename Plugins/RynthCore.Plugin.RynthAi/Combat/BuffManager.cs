@@ -1194,8 +1194,8 @@ public partial class BuffManager : IDisposable
             }
             int total = _ramBuffTimers.Count + _itemSpellTimers.Count + _shieldSpellTimers.Count;
             if (total > 0)
-                _host.WriteToChat($"[RynthAi] Restored {_ramBuffTimers.Count} player + {_itemSpellTimers.Count} item spell timer(s)" +
-                                  (_shieldSpellTimers.Count > 0 ? $" + {_shieldSpellTimers.Count} on the shield." : "."), 1);
+                RoutineChat.Diagnostic(_host, $"[RynthAi] Restored {_ramBuffTimers.Count} player + {_itemSpellTimers.Count} item spell timer(s)" +
+                                  (_shieldSpellTimers.Count > 0 ? $" + {_shieldSpellTimers.Count} on the shield." : "."));
         }
         catch { }
     }
@@ -1628,7 +1628,7 @@ public partial class BuffManager : IDisposable
                             ? "hot reload: still in game, the first read is complete"
                             : $"stable={stable} timedOut={timedOut}";
                         _host.Log($"[BuffDiag] login refresh ready: {n} enchantment(s) ({why})");
-                        _host.WriteToChat($"[RynthAi] Live buff timers ready ({n} loaded).", 1);
+                        RoutineChat.Diagnostic(_host, $"[RynthAi] Live buff timers ready ({n} loaded).");
                     }
                 }
             }
@@ -2132,7 +2132,9 @@ public partial class BuffManager : IDisposable
                 AuditBatchSatisfied();
                 ClearRunFamilies();
                 _chain.PassEnd("complete", s => _host.Log(s));
-                _host.WriteToChat(wasAutoBatch ? "[RynthAi] Rebuff complete." : "[RynthAi] Force Rebuff Complete.", 1);
+                // Force Rebuff Complete always shows (it answers the player's button; RynthSelfTest waits for it).
+                if (wasAutoBatch) RoutineChat.Write(_host, _settings.ChatStatus, "[RynthAi] Rebuff complete.");
+                else _host.WriteToChat("[RynthAi] Force Rebuff Complete.", 1);
             }
         }
     }
@@ -2941,7 +2943,7 @@ public partial class BuffManager : IDisposable
         if (KitSkillBlock() is string skillWhy) return VitalNo(skillWhy);
         if (KitRetryWait(out string kitWait)) return VitalNo(kitWait);
         // Too likely to fail on what's missing (KitMinSuccessPct): let the spell have it.
-        uint missing = _vitals.MaxHealth > _vitals.CurrentHealth ? _vitals.MaxHealth - _vitals.CurrentHealth : 0;
+        uint missing = _vitals.EffectiveMaxHealth > _vitals.CurrentHealth ? _vitals.EffectiveMaxHealth - _vitals.CurrentHealth : 0;
         // Combat has the tick (BuffManager.HealHold.cs): no peace switch goes out, so the chance is the stance it is in.
         if (!ignoreMinSuccess && !KitChanceOk(kit.Id, kit.Name ?? "", missing, _settings.PeaceModeForKits && !_vitalsNoPeaceSwitch, _settings.KitMinSuccessPct)) return VitalNo($"{kit.Name} under Kit Min Success %");
         if (_fastVitalTick) return FastTickItemWait("the healing kit");
@@ -3562,7 +3564,7 @@ public partial class BuffManager : IDisposable
             }
 
             if (spellInfo != null)
-                _host.WriteToChat($"[RynthAi] Casting: {spellInfo.Name}", 5);
+                RoutineChat.Write(_host, _settings.ChatCasting, $"[RynthAi] Casting: {spellInfo.Name}", 5);
             if (upgradeFrom > 0 && spellInfo != null)
             {
                 BuffUpgrades++;
@@ -3626,7 +3628,8 @@ public partial class BuffManager : IDisposable
         int id = _spellManager.GetDynamicSelfBuffId(baseName, skill, LevelLacksComponents);
         if (id == 0) id = ResolveProfileFallback(baseName, skill);
         if (id == 0 || !IsLastingBuff(id)) return 0;
-        return FellowshipVersion(id, skill);
+        id = FellowshipVersion(id, skill);
+        return IsFamilyBlacklisted(FamilyOfSpell(id)) ? 0 : id;
     }
 
     /// <summary>True while the character is in a fellowship (the plugin sets it; null = never).</summary>
@@ -4847,11 +4850,11 @@ public partial class BuffManager : IDisposable
         if (profile != null)
         {
             SetFilterSkips(new List<(string Buff, string Reason)>());
-            return profile;
+            return WithExtrasAndBlacklist(profile);
         }
         var builtIn = BuildBuiltInBuffList(out var skips);
         SetFilterSkips(skips);
-        return builtIn;
+        return WithExtrasAndBlacklist(builtIn);
     }
 
     /// <summary>
@@ -5069,6 +5072,12 @@ public partial class BuffManager : IDisposable
             || lower.StartsWith("[rynthai]", StringComparison.Ordinal)
             || lower.StartsWith("rynthai]", StringComparison.Ordinal))
             return;
+
+        // A heal spell that restored nothing: health is full whatever the max reading says
+        // (R-20261210-201829-8231). Read against what it found until the max reading changes.
+        if (lower.Contains(" and restore 0 points of your health", StringComparison.Ordinal) && _vitals.NoteHealthFull())
+            _host.Log($"[RynthAi] Vitals: a heal restored 0 points at health {_vitals.CurrentHealth}/{_vitals.MaxHealth}: " +
+                      $"{_vitals.CurrentHealth} is full on the server, so health is read against it until the max reading changes.");
 
         // A kit on yourself finished (see KitPending). After the speech filter: "heal yourself" in a tell is not one.
         if (_kitUsedAt != DateTime.MinValue && _kitLandedAt == DateTime.MinValue && IsKitResultLine(lower))

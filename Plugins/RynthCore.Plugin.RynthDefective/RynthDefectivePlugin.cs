@@ -100,6 +100,7 @@ public sealed partial class RynthDefectivePlugin : RynthPluginBase
             ShowWeapons = () => ShowPicker(true),
             AddBar = AddExtraBar,
             RemoveBar = RemoveExtraBar,
+            HasAppraiseKey = () => Host.HasAppraiseHotkey,
         };
         _settingsWindow = _ui.Add(new UiWindow("RynthDefective/Settings", "Defective Settings")
         {

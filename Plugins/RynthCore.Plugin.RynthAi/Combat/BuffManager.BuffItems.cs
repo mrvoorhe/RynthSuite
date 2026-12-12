@@ -57,6 +57,7 @@ public partial class BuffManager
 
         BuffItemChoice? pick = _buffItemPicker.Choose(entries, pack, active, RynthClock.Now, DateTime.UtcNow);
         foreach (string note in _buffItemPicker.TakeNotes()) { _host.Log(note); _host.WriteToChat(note, 2); }
+        foreach (string note in _buffItemPicker.TakeLogNotes()) _host.Log(note);
         if (pick is not BuffItemChoice c) return;
 
         _host.Log($"[RynthAi] Buff item: using {c.Entry.Name} ({c.Why}).");

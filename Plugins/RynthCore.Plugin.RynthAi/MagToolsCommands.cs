@@ -361,6 +361,8 @@ public sealed partial class RynthAiPlugin
             _       => optVal
         };
 
+        MtOptionMap.TryGetValue(optName, out string? watchedName);
+        SettingChangeLog.NoteOption(optName, watchedName, $"/mt opt set {optName} {optVal}");
         if (TrySetMtSpecialOption(optName, value)) return;
         if (MtOptionMap.TryGetValue(optName, out string? raName))
         {
@@ -627,11 +629,27 @@ public sealed partial class RynthAiPlugin
         var candidates = GiveCandidates(n => partial
                 ? n.IndexOf(itemName, StringComparison.OrdinalIgnoreCase) >= 0
                 : string.Equals(n, itemName, StringComparison.OrdinalIgnoreCase));
-        var item = candidates.Count > 0 ? candidates[0] : null;
-        if (item == null) { ReplyFail($"[RynthAi] Item not found: '{itemName}'"); return true; }
+        if (candidates.Count == 0) { ReplyFail($"[RynthAi] Item not found: '{itemName}'"); return true; }
 
         var target = FindObject(targetName, inv: false, land: true, partial: true);
         if (target == null) { ReplyFail($"[RynthAi] Target not found: '{targetName}'"); return true; }
+
+        // The same protections as /ub give (R-20261211-200404-79de: the two disagreed): RynthAi's
+        // own items, and attuned ones unless the receiver is an NPC. The first unprotected match goes.
+        WorldObject? item = null;
+        int protectedCount = 0;
+        foreach (var c in candidates)
+        {
+            string? why = ItemProtectionReason(c, includeLootKeep: false, giveTo: target);
+            if (why == null) { item = c; break; }
+            protectedCount++;
+            Log($"[Give] skipped 0x{(uint)c.Id:X8} '{c.Name}': {why}");
+        }
+        if (item == null)
+        {
+            ReplyFail($"[RynthAi] Nothing to give: every item matching '{itemName}' is protected ({protectedCount} skipped).");
+            return true;
+        }
 
         // Giving to an NPC requires AC's give GameAction (Event_GiveObjectRequest).
         // The old path used MoveItemExternal = move-to-CONTAINER, which does NOT

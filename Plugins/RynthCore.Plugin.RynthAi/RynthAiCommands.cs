@@ -27,6 +27,14 @@ public sealed partial class RynthAiPlugin
     /// <summary>A chat line (lists, status, help, and lines that already answered a command): shown either way.</summary>
     private void ChatLine(string text) => Reply.Info(text);
 
+    /// <summary>Why loot was or wasn't taken while botting (Chat Messages > Show Loot Details; off: log and metas).</summary>
+    private void LootDetailLine(string text) =>
+        RoutineChat.Write(Host, _dashboard?.Settings?.ChatLootDetails ?? true, text);
+
+    /// <summary>A routine progress note (Chat Messages > Show Progress Notes; off: log and metas).</summary>
+    private void ProgressLine(string text, int color = CommandReply.OkColor) =>
+        RoutineChat.Write(Host, _dashboard?.Settings?.ChatStatus ?? true, text, color);
+
     /// <summary>A command worked: what changed and the value now (quiet, logged, when a meta sent it).</summary>
     private void ReplyOk(string text) => Reply.Ok(text);
 
@@ -71,6 +79,7 @@ public sealed partial class RynthAiPlugin
         ChatLine("[RynthAi] /ra find [words]  — Find a Feature: search every RynthSuite feature, where it is and its command");
         ChatLine("[RynthAi] /ra acmaps [folder <path>|scan|announce on|off] — ACMAPS Maps: your own ACMAPS map of this dungeon");
         ChatLine("[RynthAi] /ra version       — RynthAi version and build date, and the engine it runs on");
+        ChatLine("[RynthAi] /ra mobwhere [name] — where a monster was first seen on this server; track [on|off] = the Monster Locations switch");
         ChatLine("[RynthAi] /ra server        - which server RynthCore says this is, its overrides, and the server plugin's settings");
         ChatLine("[RynthAi] /ra power <0-100|auto> — set attack power (auto = recklessness-aware)");
         ChatLine("[RynthAi] /ra dfheight [on|off|status|window] — Dirty Fighting rotation: attack heights by the effects on the target");
@@ -3253,7 +3262,7 @@ public sealed partial class RynthAiPlugin
             int protectedCount = 0;
             foreach (var item in matches)
             {
-                string? why = ItemProtectionReason(item, includeLootKeep: fromMeta);
+                string? why = ItemProtectionReason(item, includeLootKeep: fromMeta, giveTo: target);
                 if (why != null)
                 {
                     protectedCount++;

@@ -724,12 +724,15 @@ public sealed partial class RynthNavPlugin : RynthPluginBase
         }
         // A portal is run into straight from PortalArriveUnits: only with nothing between, as far as
         // the navmesh shows. A portal round a corner (a wall within 14 u of it) is reached along
-        // the path first; it used to be run at through the wall, 12 s a try, five tries.
+        // the path first; it used to be run at through the wall, 12 s a try, five tries. So is one
+        // whose straight line passes another portal's circle (a housing cluster): the path bends
+        // round the others, the straight run left it for the portal too soon (R-20261206-135059-75f7).
         if (isPortalLeg && toGoal < arrive && toGoal > PortalContactUnits && !atMeshGoal)
         {
             bool pathLeft;
             lock (_gotoGate) pathLeft = _gotoPath != null && _gotoIdx < _gotoPath.Count;
-            if (pathLeft && !StraightOnMesh(_gotoTew, _gotoTns)) arrive = PortalContactUnits;
+            if (pathLeft && (_avoid.Crosses(_wx, _wy, _gotoTew, _gotoTns) || !StraightOnMesh(_gotoTew, _gotoTns)))
+                arrive = PortalContactUnits;
         }
         // A portal down the cellar stairs is right under you from the street: arrived only on its floor.
         // Close to one whose floor hasn't been looked for yet: plan once now, which looks (PortalFloorGoal).

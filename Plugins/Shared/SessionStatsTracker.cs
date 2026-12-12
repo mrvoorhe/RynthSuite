@@ -18,6 +18,12 @@
 //  server's owner (ServerStateClient) and only while ACECustom's 9005 isn't
 //  readable, it goes in as that bank's reading: the same baseline (the
 //  session file's "bank"), so rises are earned luminance and drops aren't.
+//  The profile wins (2026-12-12): once the active server's profile has a bank
+//  value, it is the bank, and 9005 is not read for it. A 9005 that never rises
+//  (Conquest, R-20261212-034835-5e08) would otherwise hide the profile. Once the
+//  profile has given a value this session it stays the source, held over a
+//  poll where it reads empty, so the bank never flips back to 9005. Each reading
+//  carries its source, and SessionStats re-baselines when the source changes.
 //  Needs, linked into the plugin: ServerStateClient.cs, EngineServerState.cs,
 //  RynthServerProfileApi.cs.
 // ============================================================================
@@ -53,6 +59,7 @@ internal sealed class SessionStatsTracker
     private readonly List<(uint Id, DateTime Seen)> _pendingCorpses = new();
     private readonly ServerStateClient _server = new();
     private long? _profileBankLum;  // the active server profile's bank luminance (null = none)
+    private long? _profileHeld;     // the last value the profile gave this session; held over an empty read
     private long _nextProfileMs;
 
     private uint _playerId;
@@ -113,6 +120,7 @@ internal sealed class SessionStatsTracker
         _pendingCorpses.Clear();
         _server.Clear();
         _profileBankLum = null;
+        _profileHeld = null;
         _nextProfileMs = 0;
         _view = SessionStatsView.Empty;
         _host.Log($"{_tag} Session ended.");
@@ -223,13 +231,18 @@ internal sealed class SessionStatsTracker
     private void Poll(DateTime now, long nowMs)
     {
         if (_playerId == 0 || !_host.HasGetObjectQuadProperty) return;
+        long? bank;
+        int source;
+        if (ProfileBankLum(nowMs) is long profile) { bank = profile; source = SessionBankSource.Profile; }
+        else { bank = Read(Int64BankedLuminance); source = bank.HasValue ? SessionBankSource.Property : 0; }
         _stats.Sample(new SessionSample(
             Read(Int64TotalExperience),
             Read(Int64AvailableLuminance),
-            Read(Int64BankedLuminance) ?? ProfileBankLum(nowMs),
+            bank,
             Read(Int64LuminanceBanked),
             Read(Int64LuminanceDrawn),
-            Read(Int64RadianceEarned)), now);
+            Read(Int64RadianceEarned),
+            source), now);
     }
 
     private long? Read(uint stype)
@@ -237,11 +250,12 @@ internal sealed class SessionStatsTracker
 
     /// <summary>
     /// The active server profile's bank luminance (RynthServerProfile.ValueBankLuminance), re-read every
-    /// few seconds and held in between; null while the profile has none (or the engine is older than v86).
+    /// few seconds and held in between; null until the profile has given one (or the engine is older than
+    /// v86). After that the last value is held when a read comes back empty (2026-12-12).
     /// </summary>
     private long? ProfileBankLum(long nowMs)
     {
-        if (nowMs < _nextProfileMs) return _profileBankLum;
+        if (nowMs < _nextProfileMs) return _profileHeld;
         _nextProfileMs = nowMs + ProfileIntervalMs;
         try
         {
@@ -250,7 +264,8 @@ internal sealed class SessionStatsTracker
             _profileBankLum = v >= 0 && v < long.MaxValue ? (long)v : null;
         }
         catch { _profileBankLum = null; }
-        return _profileBankLum;
+        if (_profileBankLum is long v2) _profileHeld = v2;
+        return _profileHeld;
     }
 
     /// <summary>

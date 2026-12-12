@@ -27,6 +27,7 @@ internal static class BuffItemPickerTests
         r.Add("buff items: a custom item whose spells aren't read yet waits", SpellsNotReadWait);
         r.Add("buff items: 15 s between uses of one item, the other Benediction counts as used", RetryGuardAndShared);
         r.Add("buff items: two uses whose buff never showed rest the item 10 min", RestAfterTwoUses);
+        r.Add("buff items: rests in a row grow 10, 20, 40, 80 min, told in chat once; its buff or a block starts afresh", RestsGrow);
         r.Add("buff items: allow / block / add / remove make new lists", ListEdits);
         r.Add("buff items: what the list says for each line", Describe);
     }
@@ -193,6 +194,65 @@ internal static class BuffItemPickerTests
         p2.NoteUsed(p2.Choose(entries, pack, NoBuffs, T0.AddMinutes(60), U0)!.Value, entries, T0.AddMinutes(60), U0);
         Check.True(p2.Choose(entries, pack, NoBuffs, T0.AddMinutes(60).AddSeconds(16), U0) is { ItemId: 5 },
             "an hour later its first miss isn't counted with the old one: used again");
+    }
+
+    // R-20261206-122204-be37: a Benediction whose buff never showed was tried twice, and said so in chat,
+    // every 10 minutes for as long as it was carried.
+    private static void RestsGrow()
+    {
+        var entries = BuffItemEntry.Build(null, null);
+        var pack = Pack((9, "Asheron's Lesser Benediction"));
+        var picker = new BuffItemPicker();
+        DateTime t = T0;
+        var rests = new List<int>();
+        int told = 0, logged = 0;
+        for (int round = 0; round < 5; round++)
+        {
+            for (int i = 0; i < BuffItemRules.UsesBeforeRest; i++)
+            {
+                var c = picker.Choose(entries, pack, NoBuffs, t, U0);
+                Check.True(c is { ItemId: 9 }, $"round {round + 1}, use {i + 1}");
+                if (c == null) return;
+                picker.NoteUsed(c.Value, entries, t, U0);
+                t = t.AddSeconds(16);
+            }
+            Check.Null(picker.Choose(entries, pack, NoBuffs, t, U0), $"round {round + 1}: rested");
+            told += picker.TakeNotes().Count;
+            logged += picker.TakeLogNotes().Count;
+            int m = 1;
+            while (picker.Choose(entries, pack, NoBuffs, t.AddMinutes(m), U0) == null) m++;
+            rests.Add(m);
+            t = t.AddMinutes(m);
+        }
+        Check.Eq(string.Join(",", rests), "10,20,40,80,80", "each rest twice the last, up to 80 min");
+        Check.Eq(told, 1, "the player is told the first time only");
+        Check.Eq(logged, 4, "the later rests go to the log");
+
+        // Its buff showing starts the count again.
+        Check.Null(picker.Choose(entries, pack, On(LesserBenediction), t, U0), "the buff is on: not used");
+        for (int i = 0; i < BuffItemRules.UsesBeforeRest; i++)
+        {
+            var c = picker.Choose(entries, pack, NoBuffs, t, U0);
+            picker.NoteUsed(c!.Value, entries, t, U0);
+            t = t.AddSeconds(16);
+        }
+        Check.Null(picker.Choose(entries, pack, NoBuffs, t, U0), "rested again");
+        Check.Eq(picker.TakeNotes().Count, 1, "a new episode: told again");
+        Check.True(picker.Choose(entries, pack, NoBuffs, t.AddMinutes(10), U0) is { ItemId: 9 }, "after 10 min, the first rest's length");
+
+        // Blocking it and allowing it again starts afresh too.
+        var p2 = new BuffItemPicker();
+        DateTime t2 = T0;
+        for (int i = 0; i < BuffItemRules.UsesBeforeRest; i++)
+        {
+            var c = p2.Choose(entries, pack, NoBuffs, t2, U0);
+            p2.NoteUsed(c!.Value, entries, t2, U0);
+            t2 = t2.AddSeconds(16);
+        }
+        Check.Null(p2.Choose(entries, pack, NoBuffs, t2, U0), "rested");
+        var blocked = BuffItemEntry.Build(new List<string> { "Asheron's Lesser Benediction" }, null);
+        Check.Null(p2.Choose(blocked, pack, NoBuffs, t2, U0), "blocked: never used");
+        Check.True(p2.Choose(entries, pack, NoBuffs, t2.AddSeconds(1), U0) is { ItemId: 9 }, "allowed again: no rest left over");
     }
 
     private static void ListEdits()

@@ -187,7 +187,7 @@ public sealed partial class RynthAiPlugin
         // ── ub-IT features with no RynthAi equivalent ───────────────────────────
         if (UbNoEquivalentVerbs.Contains(cmd))
         {
-            UbNoEquivalent(cmd, null);
+            UbNoEquivalent(cmd, null, args: args);
             return true;
         }
         return false;
@@ -290,11 +290,14 @@ public sealed partial class RynthAiPlugin
 
     /// <summary>
     /// A /ub verb accepted and ignored: said every time it is typed, and once per session when a meta
-    /// sends it (so a meta that repeats it doesn't flood chat); every use is logged.
+    /// sends it (so a meta that repeats it doesn't flood chat); every use is logged, with the
+    /// arguments it came with when given, so a problem report shows what the meta asked for
+    /// (R-20261209-160940-cd2a logged three bare "/ub playeroption" lines).
     /// </summary>
-    private void UbNoEquivalent(string what, string? note, string? text = null)
+    private void UbNoEquivalent(string what, string? note, string? text = null, string? args = null)
     {
-        Log($"[RynthAi] /ub {what}: no RynthAi equivalent; ignored.");
+        string shown = string.IsNullOrWhiteSpace(args) ? what : what + " " + args.Trim();
+        Log($"[RynthAi] /ub {shown}: no RynthAi equivalent; ignored.");
         if (!Reply.FromScript || _ubNoEquivalentSaid.Add(what))
             ReplyFail(text ?? $"[RynthAi] /ub {what} is a ub-IT feature with no RynthAi equivalent; it is accepted and ignored so metas keep running"
                               + (note != null ? $" ({note})." : "."));

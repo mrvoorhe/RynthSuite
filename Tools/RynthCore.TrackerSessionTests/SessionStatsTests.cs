@@ -19,6 +19,10 @@ internal static partial class Program
         TestIltDepositExpires();
         TestServerProfileBankLum();
         TestChatFallbackUntilBank();
+        TestBankSourceSwitch();
+        TestBankSourceSwitchAcrossReload();
+        TestStaleBankGuard();
+        TestStaleGuardSparesWorkingProfile();
         TestAelrynthAndRetailLum();
         TestBankAndAelBankedCountOnce();
         TestLumLast5Min();
@@ -119,6 +123,161 @@ internal static partial class Program
         Polls(150_000, 60);
         Eq(s.LumTotal, 640_000L, "profile bank: and the next rise counts");
     }
+    private static SessionSample Src(long bank, int source) => new(1, 0, bank, null, null, null, source);
+
+    // 2026-12-12 (R-20261212-034835-5e08): 9005 at login, then the profile's value, which is another
+    // number. The jump between them is not earned luminance; the rises after it are.
+    private static void TestBankSourceSwitch()
+    {
+        var s = new SessionStats();
+        s.Reset(S0);
+        s.Sample(Src(5_000, SessionBankSource.Property), S0);
+        s.Sample(Src(5_000, SessionBankSource.Property), S0.AddSeconds(10));
+        s.Sample(Src(90_000_000, SessionBankSource.Profile), S0.AddSeconds(20));
+        Eq(s.LumTotal, 0L, "switch: the jump between the two sources isn't counted");
+        s.Sample(Src(90_000_700, SessionBankSource.Profile), S0.AddSeconds(80));
+        Eq(s.LumTotal, 700L, "switch: the profile's rises count");
+        s.Sample(Src(90_000_700, SessionBankSource.Profile), S0.AddSeconds(81));
+        Eq(s.LumTotal, 700L, "switch: the same reading adds nothing");
+        // The other way too (a profile that was lower than 9005).
+        var t = new SessionStats();
+        t.Reset(S0);
+        t.Sample(Src(90_000_000, SessionBankSource.Property), S0);
+        t.Sample(Src(1_000, SessionBankSource.Profile), S0.AddSeconds(5));
+        t.Sample(Src(1_300, SessionBankSource.Profile), S0.AddSeconds(65));
+        Eq(t.LumTotal, 300L, "switch: a lower second source is a baseline too");
+        // A source-less reading (older callers) never re-baselines.
+        var u = new SessionStats();
+        u.Reset(S0);
+        u.Sample(Ilt(1, 0, 100), S0);
+        u.Sample(Ilt(1, 0, 150), S0.AddSeconds(1));
+        Eq(u.LumTotal, 50L, "switch: readings without a source count as before");
+    }
+
+    // The save carries the source, so a reload that reads the other source can't count the jump either.
+    private static void TestBankSourceSwitchAcrossReload()
+    {
+        var a = new SessionStats();
+        a.Reset(S0);
+        a.Sample(Src(5_000, SessionBankSource.Property), S0);
+        a.Sample(Src(5_200, SessionBankSource.Property), S0.AddSeconds(30));
+        var st = Sample();
+        a.CaptureInto(st, S0.AddSeconds(30));
+        Check(TrackerSessionStore.TryParse(TrackerSessionStore.Serialize(st), out var back), "reload switch: save parses");
+        var b = new SessionStats();
+        b.ApplyFrom(back);
+        b.Sample(Src(90_000_000, SessionBankSource.Profile), S0.AddMinutes(2));
+        Eq(b.LumTotal, 200L, "reload switch: the jump isn't counted after a reload");
+        b.Sample(Src(90_000_500, SessionBankSource.Profile), S0.AddMinutes(3));
+        Eq(b.LumTotal, 700L, "reload switch: the next rise counts");
+        // And the same source across a reload still counts the gap once.
+        var c = new SessionStats();
+        c.Reset(S0);
+        c.Sample(Src(1_000, SessionBankSource.Profile), S0);
+        var st2 = Sample();
+        c.CaptureInto(st2, S0);
+        TrackerSessionStore.TryParse(TrackerSessionStore.Serialize(st2), out var back2);
+        var d = new SessionStats();
+        d.ApplyFrom(back2);
+        d.Sample(Src(1_400, SessionBankSource.Profile), S0.AddMinutes(1));
+        Eq(d.LumTotal, 400L, "reload same source: the gap counts once");
+    }
+
+    // The bank stalls (9005 never rises) while own kills print "You've banked": after five minutes
+    // the chat counts, with the stall's lines, and the bank is never used again.
+    private static void TestStaleBankGuard()
+    {
+        var s = new SessionStats();
+        s.Reset(S0);
+        DateTime t = S0;
+        s.Sample(Src(5_000, SessionBankSource.Property), t);
+        for (int i = 1; i <= 4; i++)
+        {
+            t = S0.AddSeconds(i * 60);
+            s.OnChat("You've banked 100 Luminance.", t);
+            s.Sample(Src(5_000, SessionBankSource.Property), t);
+        }
+        Eq(s.LumTotal, 0L, "stale: under five minutes the chat is not counted yet");
+        Check(!s.BankDead, "stale: the bank is alive at four minutes");
+        t = S0.AddSeconds(5 * 60);
+        s.Sample(Src(5_000, SessionBankSource.Property), t);
+        Check(s.BankDead, "stale: dead at five minutes");
+        Eq(s.LumTotal, 400L, "stale: the stall's chat amounts are counted");
+        Check(!s.BankTracked, "stale: pass-up is no longer tracked");
+        t = t.AddSeconds(10);
+        s.OnChat("You've banked 100 Luminance.", t);
+        Eq(s.LumTotal, 500L, "stale: later chat counts as earned");
+        // The dead source waking up (or any other number) is ignored: counting it would double.
+        s.Sample(Src(9_000, SessionBankSource.Property), t.AddSeconds(1));
+        s.Sample(Src(9_100, SessionBankSource.Property), t.AddSeconds(2));
+        s.Sample(Src(9_100, SessionBankSource.Profile), t.AddSeconds(3));
+        s.Sample(Src(9_500, SessionBankSource.Profile), t.AddSeconds(4));
+        Eq(s.LumTotal, 500L, "stale: the bank never counts again, no double counting");
+        // Silent income (pass-up) isn't visible without a bank: nothing is invented.
+        t = t.AddMinutes(10);
+        s.Sample(Src(9_500, SessionBankSource.Profile), t);
+        Eq(s.LumTotal, 500L, "stale: nothing more without chat");
+
+        // A bank that stalls with no chat in that time is just a quiet bank.
+        var q = new SessionStats();
+        q.Reset(S0);
+        q.Sample(Src(5_000, SessionBankSource.Property), S0);
+        q.Sample(Src(5_000, SessionBankSource.Property), S0.AddMinutes(30));
+        Check(!q.BankDead, "stale: no chat, no verdict");
+        q.OnChat("You've banked 50 Luminance.", S0.AddMinutes(30));
+        q.Sample(Src(5_050, SessionBankSource.Property), S0.AddMinutes(30).AddSeconds(1));
+        Check(!q.BankDead, "stale: a chat line the bank follows right away is fine");
+        Eq(q.LumTotal, 50L, "stale: counted once, from the bank");
+
+        // The dead flag and the stall's chat survive a reload; the chat isn't counted twice.
+        var a = new SessionStats();
+        a.Reset(S0);
+        a.Sample(Src(5_000, SessionBankSource.Property), S0);
+        a.OnChat("You've banked 70 Luminance.", S0.AddMinutes(2));
+        var st = Sample();
+        a.CaptureInto(st, S0.AddMinutes(3));
+        TrackerSessionStore.TryParse(TrackerSessionStore.Serialize(st), out var back);
+        var b = new SessionStats();
+        b.ApplyFrom(back);
+        b.Sample(Src(5_000, SessionBankSource.Property), S0.AddMinutes(6));
+        Check(b.BankDead, "stale reload: the stall carries over and trips");
+        Eq(b.LumTotal, 70L, "stale reload: the stall's chat counts once");
+        var st3 = Sample();
+        b.CaptureInto(st3, S0.AddMinutes(6));
+        TrackerSessionStore.TryParse(TrackerSessionStore.Serialize(st3), out var back3);
+        var c = new SessionStats();
+        c.ApplyFrom(back3);
+        Check(c.BankDead, "stale reload: dead stays dead");
+        c.Sample(Src(5_900, SessionBankSource.Property), S0.AddMinutes(7));
+        Eq(c.LumTotal, 70L, "stale reload: a dead bank isn't counted after a reload");
+    }
+
+    // A profile bank read once a minute moves inside the five minutes, so the guard stays out of the way.
+    private static void TestStaleGuardSparesWorkingProfile()
+    {
+        var s = new SessionStats();
+        s.Reset(S0);
+        DateTime t = S0;
+        long bank = 2_000_000;
+        s.Sample(Src(bank, SessionBankSource.Profile), t);
+        long expected = 0;
+        for (int minute = 1; minute <= 20; minute++)
+        {
+            for (int sec = 0; sec < 60; sec += 5)
+            {
+                t = S0.AddSeconds(minute * 60 - 60 + sec + 5);
+                if (sec == 30) s.OnChat("You've banked 100 Luminance.", t);   // own kill, in the bank by the next read
+                s.Sample(Src(bank, SessionBankSource.Profile), t);
+            }
+            bank += 130;   // the kill's 100 and 30 of silent pass-up
+            expected += 130;
+            s.Sample(Src(bank, SessionBankSource.Profile), S0.AddSeconds(minute * 60));
+        }
+        Check(!s.BankDead, "profile once a minute: the guard never trips");
+        Eq(s.LumTotal, expected, "profile once a minute: every rise counted once, pass-up included");
+        Eq(s.LumPassUp, 30L * 20, "profile once a minute: pass-up is the silent part");
+    }
+
     // "You've banked" counts only until a bank property is read; then the bank covers it.
     private static void TestChatFallbackUntilBank()
     {

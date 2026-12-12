@@ -137,6 +137,11 @@ internal sealed partial class NavigationEngine
     private double _watchdogWindowMs;
     private long   _watchdogNext;
     private int    _stuckCount;
+    private bool   _animWaitLogged;
+
+    /// <summary>True while the client's animation queue reads stuck busy with nothing of ours in flight:
+    /// a character that doesn't move then is waiting on it, not stuck on terrain (RynthAiPlugin.AnimStuck.cs).</summary>
+    public Func<bool>? AnimationStuck { get; set; }
     private bool   _inRecovery;
     private long   _recoveryUntil;
     // A jump only frees the "snagged on geometry" case. Repeated stucks at the
@@ -2710,13 +2715,26 @@ internal sealed partial class NavigationEngine
             double moved = Math.Sqrt(dN * dN + dE * dE) * 240.0;
             _watchdogMovedYd  = moved;
             _watchdogWindowMs = Now - _watchdogAt;
-            if (moved < StuckYd)
+            if (moved < StuckYd && AnimationStuck?.Invoke() == true)
             {
+                // The client's gesture is stuck busy and the character isn't going anywhere because of it
+                // (R-20261211-215549-ea15, R-20261206-042328-4073): not terrain, so no jump, escape or
+                // detour, and the stuck count and the stuck spot stay as they were.
+                if (!_animWaitLogged)
+                {
+                    _animWaitLogged = true;
+                    _host.Log("Nav: not moving, waiting on the animation, not terrain: the client's animation queue reads stuck busy (R-20261211-215549-ea15)");
+                }
+            }
+            else if (moved < StuckYd)
+            {
+                _animWaitLogged = false;
                 _stuckCount++;
                 BeginRecovery(route);
             }
             else
             {
+                _animWaitLogged = false;
                 _stuckCount = 0;
             }
         }

@@ -57,6 +57,7 @@ internal static class CombatHookTests
         r.Add("out of range (R-20261119-155301-121a): a cast answered 'Out of Range!' (UseDone 0x550) drops the target until it comes 3 m nearer", OutOfRangeDropsTarget);
         r.Add("out of range (R-20261201-190034-03c5): the target dropped in the tick's answer check gets no debuff cast at target 0 that tick", DroppedTargetNoDebuff);
         r.Add("blacklist (2026-11-15): melee landing nothing across a building's wall (one inside, one out) keeps the target off 5 min; elsewhere the usual timeout", AcrossWallBlacklistLonger);
+        r.Add("drop (R-20261208-115014-ac58, R-20261211-062214-90fb): a target dropped as blacklisted or out of range leaves the scan list, so the same tick does not lock it again from the old list", DroppedTargetLeavesScanList);
         r.Add("loot jump: Think sends no cast while in the air after a loot jump; it casts on the landing, or at the cap", LootJumpHoldsAttack);
         r.Add("loot jump: a swing refused in the air (WeenieError 0x4EB) is not a no-damage attack (without it: a miss)", MeleeInAirNotJudged);
         r.Add("combat hook: ctx.pending is the cast in flight; ctx.last the last resolved one, err its first UseDone (final; -1 when missed or after 7 s)", LastErrIsTheCastsAnswer);
@@ -1233,6 +1234,31 @@ internal static class CombatHookTests
             }
             else
                 Check.True(secs < 40, $"{what}: off {secs:0} s (the usual 30)");
+        }
+    });
+
+    // R-20261208-115014-ac58: a target blacklisted after three shots for nothing was locked again
+    // 16 ms later and dropped again, three or four times; R-20261211-062214-90fb: a monster that ran
+    // to 8.5 m was locked again as "closest: 3.9 m" and dropped "out of range" the same way. The scan
+    // list is refreshed every 50 ms, and the pick took the dropped target from the old list.
+    private static void DroppedTargetLeavesScanList() => Guard(() =>
+    {
+        foreach (string why in new[] { "blacklisted", "out of range" })
+        {
+            var rig = new AttackRig(think: true);
+            rig.S.EnableRaycasting = false;
+            Check.True(rig.C.ScannedTargets.Any(t => t.Id == Target) && rig.C.ScannedTargets.Any(t => t.Id == Other), why + ": both monsters scanned");
+            if (why == "blacklisted")
+                Field<RynthCore.Plugin.RynthAi.Raycasting.BlacklistManager>(rig.C, "_blacklistManager").BlacklistFor(Target, 30);
+            else
+                FakeHost.Positions[(uint)Target] = (0x0101001Bu, 0f, 80f, 0f);   // ran off past the disengage distance
+            SetField(rig.C, "_lastScanTime", RynthClock.Now.AddSeconds(10));   // the scan's throttle: this tick keeps the old list
+            rig.C.Think();
+            Check.True(FakeHost.Logs.Any(l => l.Contains($"DropTarget 0x{Target:X8}: {why}")),
+                       why + ": dropped (" + FakeHost.Logs.LastOrDefault(l => l.Contains("DropTarget")) + ")");
+            Check.True(rig.C.activeTargetId != Target, $"{why}: not locked again from the old list (target now 0x{rig.C.activeTargetId:X8})");
+            Check.False(rig.C.ScannedTargets.Any(t => t.Id == Target), why + ": off the scan list until the next scan");
+            Check.True(rig.C.ScannedTargets.Any(t => t.Id == Other), why + ": the other monster stays on it");
         }
     });
 

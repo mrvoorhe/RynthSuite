@@ -132,6 +132,7 @@ internal static class LearnSpellsTests
     private static LegacyUiSettings Settings0(bool readUnknown = true) => new()
     {
         IsMacroRunning = true,
+        ChatLootDetails = true,   // the "Loot rule:" line is a loot detail (Chat Messages, off by default)
         EnableLooting = true,
         EnableCombat = false,
         LootOwnership = 0,

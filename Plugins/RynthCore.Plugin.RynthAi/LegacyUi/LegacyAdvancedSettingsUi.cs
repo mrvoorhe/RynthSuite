@@ -85,6 +85,10 @@ internal sealed class LegacyAdvancedSettingsUi
     }
 
     private Func<string>? _autoTradeStatus;
+    private Func<string>? _buffBotStatus;
+    public void SetBuffBotStatusProvider(Func<string> status) => _buffBotStatus = status;
+    private string _buffBotAllowText = "", _buffBotBuffsText = "";
+    private bool _buffBotTextLoaded;
     public void SetAutoTradeStatusProvider(Func<string> status) => _autoTradeStatus = status;
     private string _newAutoAcceptPattern = "";
 
@@ -170,6 +174,71 @@ internal sealed class LegacyAdvancedSettingsUi
         ImGui.TextDisabled("inscribed, rare, zero value, packs, or anything a Keep rule could match.");
 
         RenderAutoTrade();
+    }
+
+    /// <summary>Buffing > Buff bot: players tell a keyword and get buffed (RynthAiPlugin.BuffBot.cs).</summary>
+    private void RenderBuffBot()
+    {
+        var b = _settings.BuffBot ??= new BuffBot.BuffBotSettings();
+        if (!_buffBotTextLoaded)
+        {
+            _buffBotAllowText = string.Join(", ", b.AllowList ?? new());
+            _buffBotBuffsText = string.Join(", ", b.Buffs ?? new());
+            _buffBotTextLoaded = true;
+        }
+
+        ImGui.Spacing();
+        ImGui.Separator();
+        ImGui.Text("Buff bot");
+        SafeImGui.TextDisabled("Status: " + (_buffBotStatus?.Invoke() ?? "not logged in"));
+
+        ImGui.Checkbox("Buff players who ask by tell##bb_on", ref b.Enabled);
+        if (ImGui.IsItemHovered())
+            SafeImGui.SetTooltip("A player in range tells you the keyword and is queued, told their place, and buffed\n" +
+                                 "in turn with the other-cast versions of your buffs; told when it's done or why not.\n" +
+                                 "Waits while the macro fights, and never casts on someone who walked away. Off by default.");
+        ImGui.SetNextItemWidth(160);
+        ImGui.InputText("Keyword##bb_kw", ref b.Keyword, 32);
+        if (ImGui.IsItemHovered()) SafeImGui.SetTooltip("The whole tell that asks for buffs (any case; a leading ! is fine). Default: buffs.");
+        ImGui.SetNextItemWidth(160);
+        ImGui.SliderFloat("Range (m)##bb_range", ref b.RangeMeters, BuffBot.BuffBotSettings.MinRangeMeters,
+            BuffBot.BuffBotSettings.MaxRangeMeters, "%.0f");
+        ImGui.SetNextItemWidth(160);
+        ImGui.SliderInt("Most in line##bb_queue", ref b.MaxQueue, 1, BuffBot.BuffBotSettings.MaxQueueLimit);
+
+        ImGui.Checkbox("Anyone may ask##bb_any", ref b.AnyoneMayAsk);
+        if (!b.AnyoneMayAsk)
+        {
+            ImGui.Indent();
+            ImGui.Checkbox("My fellowship##bb_fellow", ref b.AllowFellowship);
+            ImGui.Checkbox("My allegiance##bb_alleg", ref b.AllowAllegiance);
+            if (ImGui.IsItemHovered())
+                SafeImGui.SetTooltip("Players with the same monarch, when the client knows it (it may not for everyone).");
+            ImGui.SetNextItemWidth(300);
+            if (ImGui.InputText("Allowed names##bb_allow", ref _buffBotAllowText, 1000))
+                b.AllowList = SplitNames(_buffBotAllowText);
+            if (ImGui.IsItemHovered()) SafeImGui.SetTooltip("Comma-separated character names that may ask.");
+            ImGui.Unindent();
+        }
+
+        ImGui.SetNextItemWidth(300);
+        if (ImGui.InputText("Buffs to cast##bb_buffs", ref _buffBotBuffsText, 2000))
+            b.Buffs = SplitNames(_buffBotBuffsText);
+        if (ImGui.IsItemHovered())
+            SafeImGui.SetTooltip("Blank: the buffs RynthAi casts on you. Or comma-separated buff names\n" +
+                                 "(Strength Self, Armor Self, ...) or spell names. Each is cast in its\n" +
+                                 "other-cast version; item spells and banes have none and are left out.");
+    }
+
+    private static System.Collections.Generic.List<string> SplitNames(string text)
+    {
+        var list = new System.Collections.Generic.List<string>();
+        foreach (string part in (text ?? "").Split(','))
+        {
+            string t = part.Trim();
+            if (t.Length > 0 && !list.Exists(x => string.Equals(x, t, StringComparison.OrdinalIgnoreCase))) list.Add(t);
+        }
+        return list;
     }
 
     private void RenderAutoTrade()
@@ -358,7 +427,12 @@ internal sealed class LegacyAdvancedSettingsUi
                 }
 
                 ImGui.Spacing();
-                ImGui.Checkbox("Peace Mode When Idle", ref _settings.PeaceModeWhenIdle);
+                bool peaceIdle = _settings.PeaceModeWhenIdle;
+                if (ImGui.Checkbox("Peace Mode When Idle", ref peaceIdle))
+                {
+                    SettingChangeLog.NoteSource(SettingChangeLog.SourceKind.Ui, "the Peace Mode When Idle checkbox in the RynthAi settings window");
+                    _settings.PeaceModeWhenIdle = peaceIdle;
+                }
                 ImGui.Checkbox("Weapons Back After Heals", ref _settings.RearmAfterVitals);
                 if (ImGui.IsItemHovered())
                     ImGui.SetTooltip("After a heal, restam or remana spell with nothing to fight, put the last fight's weapons (main hand and off hand) back on.");
@@ -855,6 +929,9 @@ internal sealed class LegacyAdvancedSettingsUi
                 ImGui.InputDouble("Corpse Max (yd)", ref _settings.CorpseApproachRangeMax, 0.5, 1.0, "%.1f");
                 ImGui.SetNextItemWidth(180);
                 ImGui.InputDouble("Corpse Min (yd)", ref _settings.CorpseApproachRangeMin, 0.5, 1.0, "%.1f");
+                ImGui.Checkbox("Walk to Corpse Min before opening", ref _settings.WalkToCorpseMin);
+                if (ImGui.IsItemHovered())
+                    ImGui.SetTooltip(LegacyUiSettings.WalkToCorpseMinTip);
                 break;
 
             case "Navigation":
@@ -1156,6 +1233,8 @@ internal sealed class LegacyAdvancedSettingsUi
                 ImGui.InputInt("Level 7##Buff", ref _settings.BuffMinSkillLevelTier7);
                 ImGui.SetNextItemWidth(120);
                 ImGui.InputInt("Level 8##Buff", ref _settings.BuffMinSkillLevelTier8);
+
+                RenderBuffBot();
                 break;
 
             case "Looting":

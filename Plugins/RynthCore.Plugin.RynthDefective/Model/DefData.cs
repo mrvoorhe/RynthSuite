@@ -137,10 +137,18 @@ internal sealed class DefSettings
     /// </summary>
     public bool ClearStuckBusy;
     /// <summary>
-    /// The Appraisal window is pinned (2026-11-28): only a middle-click changes what it shows, not the
+    /// The Appraisal window is pinned (2026-11-28): only a middle-click (with the Middle click trigger) or
+    /// the Appraise hotkey changes what it shows, not the
     /// player's own selections. Off (the default, and what a file from before reads as): both do.
     /// </summary>
     public bool AppraisalPinned;
+    /// <summary>
+    /// What opens the Appraisal window on the object under the mouse (2026-12-11, a Discord request: a
+    /// player maps the middle button to autorun and still appraises). Middle click (the default, and what
+    /// a file from before reads as), or None: middle-clicks are left alone, and the engine's Appraise
+    /// hotkey (Settings > Hotkeys) does it (Appraisal/AppraisalPickRule.cs).
+    /// </summary>
+    public Appraisal.AppraisalTrigger AppraisalTrigger;
     public bool BarOpen;
     public bool PickerOpen;
 
@@ -152,6 +160,7 @@ internal sealed class DefSettings
         ButtonSize = Math.Clamp(ButtonSize, ButtonMin, ButtonMax);
         PickerIconSize = Math.Clamp(PickerIconSize, PickerIconMin, PickerIconMax);
         if (!Enum.IsDefined(PreferredKind)) PreferredKind = KindFilter.All;
+        if (!Enum.IsDefined(AppraisalTrigger)) AppraisalTrigger = Appraisal.AppraisalTrigger.MiddleClick;
     }
 }
 

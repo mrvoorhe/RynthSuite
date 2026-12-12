@@ -381,6 +381,7 @@ public sealed partial class RynthAiPlugin : RynthPluginBase
         try { _dashboard?.SaveSettings(); } catch { }
         _huntResumePending = false;   // a new login starts clean (Hunt On Login is its own setting)
         _huntResumeRoute = null;
+        _huntLastCentre = null;
         try { _sessionStats?.OnLogout(); } catch (Exception ex) { RynthLog.Exception(LogCat.Huds, ex, "session stats logout"); }
         try { OnLogoutMonsterStats(); } catch (Exception ex) { RynthLog.Exception(LogCat.Huds, ex, "monster stats logout"); }
         try { OnLogoutTimedCommands(); } catch (Exception ex) { RynthLog.Exception(LogCat.Commands, ex, "timed commands logout"); }
@@ -525,6 +526,7 @@ public sealed partial class RynthAiPlugin : RynthPluginBase
         // or 'setpvar[RunDone,1]' then /logout (or a character swap) loses the value.
         try { _metaManager?.FlushPendingVars(); } catch { }
         _metaManager = null;
+        RoutineChat.MetaFeed = null;
         TeardownMetaSchedule();
         _questTracker = null;
         _inventoryManager = null;
@@ -549,6 +551,7 @@ public sealed partial class RynthAiPlugin : RynthPluginBase
         _autoTrade = null;
         _tradeShop?.Reset();
         _tradeShop = null;
+        _buffBot = null;
         TeardownLocalFeatures(disposeTranslator: false);
         _playerId = 0;
         _loginComplete = false;
@@ -570,6 +573,7 @@ public sealed partial class RynthAiPlugin : RynthPluginBase
         SetXpTableCharacter(string.Empty);   // the learned XP per kill too (saved first)
         // The next login may be another server, or a character in real Dereth.
         try { _creatureStore?.SaveIfDirty(); } catch { }
+        ResetMobLocations();   // saved, then the server is forgotten with the tier
         _tier.Reset();
         _damageViewTier = -1;
         if (_damageStore != null) _damageStore.Difficulty = 0;
@@ -622,6 +626,7 @@ public sealed partial class RynthAiPlugin : RynthPluginBase
         _dashboard.OnLoginComplete();
         _dashboard.ChatSubmitHandler = HandleRynthChatSubmit;
         _dashboard.StartPatrolHandler = () => QueueDashAction(HandleDungeonNavPatrol);
+        _dashboard.PlayerTurnedNavOff = EndHuntForPlayerNavOff;
         EnsureTranslator();
         EnsureItemInfoUi();
         EnsureSpellsUi();
@@ -647,6 +652,8 @@ public sealed partial class RynthAiPlugin : RynthPluginBase
             KeepWaypointAfterPause = () => _dunPatrolActive,
             // Stuck escapes keep out of portals (RynthAiPlugin.PatrolPortals.cs).
             EscapePortals = EscapePortalsNear,
+            // A stuck gesture holds the character still: not terrain (RynthAiPlugin.AnimStuck.cs).
+            AnimationStuck = () => _animReadsStuck,
             // Hunt walks, GoTo walks and navmesh detours turn a corner early only where RynthNav's mesh
             // shows a straight walk to the next one (RynthAiPlugin.OutdoorHunt.cs).
             NavmeshRaycast = HuntRaycast,
@@ -806,7 +813,7 @@ public sealed partial class RynthAiPlugin : RynthPluginBase
         // including login-restored enchantments the event hook missed at startup.
         int liveCount = _buffManager.RefreshFromLiveMemory();
         if (liveCount >= 0)
-            Host.WriteToChat($"[RynthAi] Loaded {liveCount} active buff timer(s) from client memory.", 1);
+            RoutineChat.Diagnostic(Host, $"[RynthAi] Loaded {liveCount} active buff timer(s) from client memory.");
 
         // Sync the actual current combat mode — _currentCombatMode defaults to NonCombat and
         // OnCombatModeChange doesn't re-fire on hot-reload, so read it directly from AC memory.
@@ -878,6 +885,7 @@ public sealed partial class RynthAiPlugin : RynthPluginBase
         _questTracker.Refresh(); // auto-populate quest flags on login
 
         _metaManager = new MetaManager(_dashboard.Settings, Host, _vitals);
+        RoutineChat.MetaFeed = _metaManager.HandleChat;   // the routine lines that are off in chat (RoutineChat.cs)
         _metaManager.SetPlayerId(_playerId);
         _metaManager.SetMtCommandHandler(HandleMetaChatCommand);
         _metaManager.SetRaCommandHandler(HandleRaCommand);
@@ -952,6 +960,8 @@ public sealed partial class RynthAiPlugin : RynthPluginBase
 
             // The Trade Shop (RynthAiPlugin.TradeShop.cs): off until the player turns it on.
             CreateTradeShop();
+            // The buff bot (RynthAiPlugin.BuffBot.cs): answers only when its setting is on.
+            CreateBuffBot();
         }
 
         Log("RynthAi: login complete, legacy ImGui dashboard ready.");
@@ -1647,6 +1657,7 @@ public sealed partial class RynthAiPlugin : RynthPluginBase
             if (diag) Host.Log("[RynthAi] OnTick: after cache tick");
 
             if (_loginComplete) Guard(TickStep.DifficultyTier, TickDifficultyTier);
+            if (_loginComplete) Guard(TickStep.MobLocations, TickMobLocations);   // RynthAiPlugin.MobLocations.cs
 
             // A stop the action pacing held (nothing of ours moving, a server action unanswered)
             // goes out as soon as the server has answered: a stop is never dropped (2026-10-12).
@@ -2133,6 +2144,19 @@ public sealed partial class RynthAiPlugin : RynthPluginBase
                 // While a sale is under way inventory chores wait, as for AutoTrade.
                 if (_tradeShop != null && GuardHold(TickStep.TradeShop, TickTradeShop))
                 {
+                    KeepThreatScanFresh(settings);
+                    FreezeCorpseTimeout(CorpseNowMs);
+                    ThinkMeta();
+                    return;
+                }
+
+                // ── Buff bot (players tell a keyword and get buffed) ─────────────
+                // While it buffs someone, nav and the chores wait. It pauses itself (and holds
+                // nothing) while the macro fights, so combat goes on and the line waits.
+                if (_buffBot != null && GuardHold(TickStep.BuffBot, TickBuffBot))
+                {
+                    if (settings.IsMacroRunning)
+                        StopNavFor(BotActivity.Idle);
                     KeepThreatScanFresh(settings);
                     FreezeCorpseTimeout(CorpseNowMs);
                     ThinkMeta();
@@ -2664,6 +2688,7 @@ public sealed partial class RynthAiPlugin : RynthPluginBase
         _metaManager?.HandleChat(text, chatType);
         _questTracker?.OnChatLine(text);
         TradeShopChat(text, chatType);   // incoming tells to the Trade Shop (RynthAiPlugin.TradeShop.cs)
+        BuffBotChat(text, chatType);     // incoming tells to the buff bot (RynthAiPlugin.BuffBot.cs)
         CheckChatForSafetyStops(text);
         try { OnOwnCorpseChat(text); } catch { }
     }
@@ -3644,6 +3669,7 @@ public sealed partial class RynthAiPlugin : RynthPluginBase
 
             TickDifficultyTier();   // the right server's file and tier before the first write (throttled)
             _creatureStore.Upsert(sample, _tier.Current);
+            NoteMobLevel(targetId, name, wcid);   // the monster location tracker keeps its level
 
             // Remember this monster type so the Damage table shows it (as a bare row with
             // its appraised HP) even before we've fought it — populated as nearby mobs are ID'd.
@@ -4209,6 +4235,7 @@ public sealed partial class RynthAiPlugin : RynthPluginBase
             case "dumpprops":    HandleDumpPropsCommand(parts); break;
             case "version":      HandleVersionCommand(); break;
             case "server":       HandleServerCommand(); break;
+            case "mobwhere":     HandleMobWhereCommand(parts); break;
             case "wielded":      HandleWieldedCommand(); break;
             case "scan":         HandleScanCommand(); break;
             case "buildinfo":    HandleBuildInfoCommand(); break;

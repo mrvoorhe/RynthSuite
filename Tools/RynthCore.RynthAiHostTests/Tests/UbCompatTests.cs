@@ -82,6 +82,9 @@ internal static class UbCompatTests
         foreach (string line in new[] { "/ub chat max", "/ub playeroption AutoRepeatAttack on", "/ub statushud toggle", "/ub professor war 7", "/ub xp level" })
             Check.True(w.Ub(line), line + " is handled");
         Check.Eq(w.ChatWith("Unrecognized") + w.ChatWith("Unknown /ub command"), 0, "no 'Unknown /ub command'");
+        // The log keeps what was asked for (R-20261209-160940-cd2a logged a bare "/ub playeroption").
+        Check.True(FakeHost.Logs.Any(l => l.Contains("/ub playeroption AutoRepeatAttack on: no RynthAi equivalent", StringComparison.Ordinal)),
+            "the log line carries the option and value");
         Check.False(w.Ub("/ub notaubitcommand"), "a verb ub-IT doesn't have is still unknown");
     }
 

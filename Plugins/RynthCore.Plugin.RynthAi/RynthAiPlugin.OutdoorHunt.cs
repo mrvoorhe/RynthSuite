@@ -32,6 +32,7 @@ public sealed partial class RynthAiPlugin
     private bool _huntOnLoginPending;        // Hunt On Login: read at login, run once by TickLoginAutoStart
     private bool _huntResumePending;         // the macro's stop ended the hunt: it starts again with the macro (HuntResume)
     private NavRouteParser? _huntResumeRoute; // the empty route the stop left (another one loaded = the player moved on)
+    private OutdoorHunt.Vec? _huntLastCentre; // the Hunt Radius's centre when the hunt last stopped (OutdoorHunt.CentreToKeep)
     private const string HuntMacroStopped = "the macro stopped";
     private const int HuntMaxCorners = 128;
     // Also the stuck recovery's outdoor detours (NavRecovery.PlanOutdoor) and a script's GoTo: one set of rules for every
@@ -225,7 +226,9 @@ public sealed partial class RynthAiPlugin
             if (HuntSlider("Hunt Radius", "##huntradius", ref radius, 0f, (float)OutdoorHuntRadiusMax,
                     radius < 1f ? "anywhere" : "%.0f yd", "Anywhere", 0f, k))
                 s.OutdoorHuntRadius = radius < 1f ? 0f : radius;
-            Wrapped("How far from where it started it may roam. Anywhere: no limit.", Ui.Text);
+            // A landblock is 192 yd: 2000 reads small, but it is about 10 landblocks every way (2026-12-10 report).
+            Wrapped("How far from where it started it may roam. Anywhere: no limit."
+                + (s.OutdoorHuntRadius >= 1f ? $" {s.OutdoorHuntRadius:0} yd is about {s.OutdoorHuntRadius / 192f:0.#} landblocks every way." : ""), Ui.Text);
             ImGui.Checkbox("Roam when nothing is in range##huntroam", ref s.OutdoorHuntRoam);
             if (ImGui.IsItemHovered())
                 ImGui.SetTooltip("With no monster in range it walks round the parts of the Hunt Radius it hasn't looked at in\n"
@@ -287,6 +290,9 @@ public sealed partial class RynthAiPlugin
     /// </summary>
     internal void StartHunt(bool onLogin = false, bool afterDeath = false, bool resumed = false)
     {
+        // Picked up again (the macro, a death): the same hunt, round the same centre. Any other start is a new one.
+        OutdoorHunt.Vec? lastCentre = resumed || afterDeath ? _huntLastCentre : null;
+        _huntLastCentre = null;
         _huntAfterDeath = false;   // started now, by whichever: nothing waits for the respawn any more
         _huntResumePending = false;
         _huntResumeRoute = null;
@@ -312,7 +318,11 @@ public sealed partial class RynthAiPlugin
 
         _dunPatrolActive = false;   // the hunt's route replaces the patrol's
         CopyHuntSettings(s);
-        _hunt.Start(RynthClock.Now, me);
+        var centre = OutdoorHunt.CentreToKeep(lastCentre, me, _hunt.RadiusYd);
+        _hunt.Start(RynthClock.Now, me, centre);
+        string whereFrom = centre is OutdoorHunt.Vec c
+            ? $"the Hunt Radius still round where it started ({me.FlatDistanceTo(c):0} yd from here): "
+            : "from here: ";
         _huntRoute = new NavRouteParser { RouteType = NavRouteType.Once, OutdoorHuntWalk = true, MadeBy = "the hunt" };
         s.CurrentNavPath = string.Empty;
         s.CurrentRoute = _huntRoute;
@@ -324,8 +334,8 @@ public sealed partial class RynthAiPlugin
             _macroWasRunning = true;   // no macro-start "nearest waypoint" pick: the hunt plans its own walks
         }
         ChatLine((onLogin ? "[RynthAi] Hunt On Login: outdoor hunt on: "
-                  : afterDeath ? "[RynthAi] Outdoor hunt on again after the death, from here (Keep Hunting After Death): "
-                  : resumed ? "[RynthAi] Outdoor hunt on again with the macro, from here: "
+                  : afterDeath ? "[RynthAi] Outdoor hunt on again after the death (Keep Hunting After Death), " + whereFrom
+                  : resumed ? "[RynthAi] Outdoor hunt on again with the macro, " + whereFrom
                   : "[RynthAi] Outdoor hunt on: ")
             + HuntSettingsText(s) + " /ra hunt range <yd> to change.");
     }
@@ -403,6 +413,7 @@ public sealed partial class RynthAiPlugin
         _huntResumePending = false;
         _huntResumeRoute = null;
         if (!_hunt.Active) { if (say) ChatLine("[RynthAi] Outdoor hunt is off."); return; }
+        _huntLastCentre = _hunt.Anchor;   // for a pick-up (StartHunt resumed / afterDeath); a fresh start drops it
         _hunt.Stop();
         var s = _dashboard?.Settings;
         if (s != null && ReferenceEquals(s.CurrentRoute, _huntRoute))
@@ -420,6 +431,22 @@ public sealed partial class RynthAiPlugin
         }
         Host.Log($"[RynthAi] Hunt: off ({why})");
         if (say) ChatLine($"[RynthAi] Outdoor hunt off ({why}).");
+    }
+
+    internal const string HuntNavOffLine = "[RynthAi] Hunt off: you turned Nav off.";
+
+    /// <summary>
+    /// The player's own Nav off (LegacyDashboardRenderer.PlayerTurnedNavOff: the Nav switch, a hotkey, a remote, the Nav
+    /// panel's Stop) ends the hunt: it owns nav while it runs and turned it straight back on (owner, 2026-12-06: a player
+    /// turned nav off and it kept coming back on). A hunt the macro's stop left waiting to start again is dropped too, so
+    /// starting the macro doesn't bring nav back. Said once in chat. Nav stays off whatever the hunt's last tick did.
+    /// </summary>
+    internal void EndHuntForPlayerNavOff()
+    {
+        if (!_hunt.Active && !_huntResumePending) return;
+        StopHunt("you turned Nav off");
+        if (_dashboard?.Settings is { } s) s.EnableNavigation = false;
+        ChatLine(HuntNavOffLine);
     }
 
     internal const string HuntResumeRefusedPrefix = "[RynthAi] The outdoor hunt didn't start again with the macro: ";
@@ -484,7 +511,16 @@ public sealed partial class RynthAiPlugin
         if (navE != null && navE.StuckSpotSeq != _huntStuckSeq)
         {
             _huntStuckSeq = navE.StuckSpotSeq;
-            if (navE.StuckSpotHits >= NavigationEngine.StuckSpotRepeatHits && s.CurrentRoute.Points.Count > 0)
+            if (_animReadsStuck)
+            {
+                // The walk stalled on the client's stuck gesture, not on terrain: no snag, nothing left out.
+                if (!_animHuntWaitLogged)
+                {
+                    _animHuntWaitLogged = true;
+                    Host.Log("[RynthAi] Hunt: waiting on the animation, not terrain: no snag recorded, nothing left out (R-20261211-215549-ea15)");
+                }
+            }
+            else if (navE.StuckSpotHits >= NavigationEngine.StuckSpotRepeatHits && s.CurrentRoute.Points.Count > 0)
             {
                 // Where the snag is, on one line with the stuck line's words (cell, local x/y/z, headings, the walk's
                 // target, metres moved): the snags in the logs had x,y only, and the A9B4 replays failed for want of z.
@@ -582,11 +618,14 @@ public sealed partial class RynthAiPlugin
     }
 
     /// <summary>In a dungeon (not a building's rooms, which a walk outdoors may pass through).</summary>
-    private bool InDungeon(uint cell)
+    private bool InDungeon(uint cell) => InDungeonKnown(cell) ?? true;   // can't tell: an indoor cell counts as a dungeon
+
+    /// <summary>In a dungeon; null while the cell data that tells isn't loaded (an indoor cell only).</summary>
+    private bool? InDungeonKnown(uint cell)
     {
         if ((cell & 0xFFFF) < 0x0100) return false;
         var cellDat = _raycast?.GeometryLoader?.CellDat;
-        if (cellDat == null || !cellDat.IsLoaded) return true;   // can't tell: an indoor cell counts as a dungeon
+        if (cellDat == null || !cellDat.IsLoaded) return null;
         _huntDungeonCheck ??= new NavRecoveryPlanner(Host, () => _raycast, () => _objectCache?.GetHazardCells());
         return _huntDungeonCheck.IsDungeonLandblock(cell >> 16, cellDat);
     }

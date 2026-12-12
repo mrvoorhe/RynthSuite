@@ -297,7 +297,7 @@ internal sealed unsafe class InstrumentDashboard
         dl.AddRect(min, max, _line, r);
     }
 
-    // ── Header: RYNTH, the run state, five buttons ──────────────────────
+    // ── Header: RYNTH, the run state, Classic, five buttons ─────────────
 
     private const string DragTip = "Drag to move the dashboard.\nRight-click: options. Ctrl+wheel here: bigger or smaller.";
 
@@ -308,16 +308,27 @@ internal sealed unsafe class InstrumentDashboard
         const int chips = 5;
         float chipsW = chips * chip + (chips - 1) * chipGap;
 
+        // The Classic look switch, left of the target button (2026-12-11: the options menu entry was
+        // hard to find): the scroll and CLASSIC in an outlined button, or the scroll alone when the
+        // row is too narrow for the word, or nothing when even that would run into the run state.
+        ImFontPtr wm = Font(RynthUiFont.NarrowBold13);
+        ImFontPtr sf = Font(RynthUiFont.Narrow10);
+        float track = 0.22f * wm.FontSize, sTrack = 0.14f * sf.FontSize;
+        float stateEnd = x0 + TrackedWidth(wm, wm.FontSize, "R", track) + track + TrackedWidth(wm, wm.FontSize, "YNTH", track)
+            + Px(10) + Px(11) + Math.Max(TrackedWidth(sf, sf.FontSize, "RUNNING", sTrack), TrackedWidth(sf, sf.FontSize, "STOPPED", sTrack));
+        float classicLabelW = Px(5) + Px(12) + Px(4) + TrackedWidth(sf, sf.FontSize, "CLASSIC", sTrack) + Px(7);
+        float room = x0 + w - chipsW - Px(4) - stateEnd - Px(8);
+        float classicW = room >= classicLabelW ? classicLabelW : room >= chip ? chip : 0;
+        float classicSlot = classicW > 0 ? classicW + Px(4) : 0;
+
         // The drag surface: the row left of the buttons.
         ImGui.SetCursorScreenPos(new Vector2(x0, y));
-        ImGui.InvisibleButton("##dash_drag", new Vector2(Math.Max(1, w - chipsW - Px(4)), rowH));
+        ImGui.InvisibleButton("##dash_drag", new Vector2(Math.Max(1, w - chipsW - classicSlot - Px(4)), rowH));
         if (!_r.Locked) _d.Host.PanelDragWithLastItem();
         if (ImGui.IsItemClicked(ImGuiMouseButton.Right)) OpenOptions(ImGui.GetMousePos(), anchorRight: false);
         SafeImGui.SetItemTooltip(_r.Locked ? "Locked in place (the lock button unlocks it).\nRight-click: options. Ctrl+wheel here: bigger or smaller." : DragTip);
 
         // RYNTH: the R in the accent, the rest in the text colour, spaced out.
-        ImFontPtr wm = Font(RynthUiFont.NarrowBold13);
-        float track = 0.22f * wm.FontSize;
         float ty = MathF.Round(y + (rowH - wm.FontSize) * 0.5f);
         float x = Tracked(dl, wm, wm.FontSize, new Vector2(x0, ty), _accent, "R", track) + track;
         x = Tracked(dl, wm, wm.FontSize, new Vector2(x, ty), _text, "YNTH", track);
@@ -337,12 +348,13 @@ internal sealed unsafe class InstrumentDashboard
             dl.AddCircleFilled(led, Px(3), _inset, 16);
             dl.AddCircle(led, Px(3), _line, 16, 1f);
         }
-        ImFontPtr sf = Font(RynthUiFont.Narrow10);
         Tracked(dl, sf, sf.FontSize, new Vector2(x + Px(11), MathF.Round(y + (rowH - sf.FontSize) * 0.5f)),
-            run ? _accent : _faint, run ? "RUNNING" : "STOPPED", 0.14f * sf.FontSize);
+            run ? _accent : _faint, run ? "RUNNING" : "STOPPED", sTrack);
 
         // The buttons.
         float cx = x0 + w - chipsW, cy = y + (rowH - chip) * 0.5f;
+        if (classicW > 0 && ClassicButton(dl, new Vector2(cx - classicSlot, cy), new Vector2(classicW, chip), sf, sTrack))
+            _d.UseClassicLook();
         if (ChipButton("##c_target", RynthIcons.Crosshair, new Vector2(cx, cy), prefs.ShowTarget ? _text : _faint,
                 prefs.ShowTarget ? "Target bar on: the target's name and health at the bottom. Click to hide it."
                                  : "Target bar off. Click to show the target's name and health at the bottom."))
@@ -368,6 +380,32 @@ internal sealed unsafe class InstrumentDashboard
 
         // Ctrl+wheel over the dashboard: RynthCore steps its size (the same over any panel).
         return y + rowH;
+    }
+
+    /// <summary>
+    /// The header's Classic look switch: an outlined button with the scroll and CLASSIC in the accent
+    /// (the scroll alone when <paramref name="size"/> is a chip). True when clicked.
+    /// </summary>
+    private bool ClassicButton(ImDrawListPtr dl, Vector2 pos, Vector2 size, ImFontPtr font, float track)
+    {
+        ImGui.SetCursorScreenPos(pos);
+        bool clicked = ImGui.InvisibleButton("##c_classic", size);
+        bool hot = ImGui.IsItemHovered();
+        SafeImGui.SetItemTooltip("Switch to the Classic look: the classic tabbed window (Options, Profiles, Vitals, Monsters,\n" +
+            "Items, Consumables, Buffs, Route, Meta). Its title bar has the button that comes back here.");
+        uint color = hot ? _text : _accent;
+        dl.AddRectFilled(pos, pos + size, hot ? _key : A(_accent, 0.10f), Px(3));
+        dl.AddRect(pos, pos + size, hot ? _accent : A(_accent, 0.55f), Px(3));
+        bool label = size.X > Px(Chip) + 0.5f;
+        if (!label)
+        {
+            DrawIcon(dl, RynthIcons.Scroll, pos, size, Px(12), color);
+            return clicked;
+        }
+        DrawIcon(dl, RynthIcons.Scroll, pos + new Vector2(Px(5), 0), new Vector2(Px(12), size.Y), Px(12), color);
+        Tracked(dl, font, font.FontSize, new Vector2(pos.X + Px(5) + Px(12) + Px(4), MathF.Round(pos.Y + (size.Y - font.FontSize) * 0.5f)),
+            color, "CLASSIC", track);
+        return clicked;
     }
 
     /// <summary>A quiet header button: an icon that lights on hover. True when clicked.</summary>

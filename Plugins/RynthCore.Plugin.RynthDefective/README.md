@@ -145,8 +145,14 @@ What changes it:
 * **A middle-click** on anything in the 3D world: the object under the cursor, the one whose name AC shows.
   Your selection doesn't change, so a running bot keeps its target. A middle **drag** is still mouse look.
   A middle-click opens the window when it's shut. In RynthCore's own inventory window a middle-click works too.
+  The trigger (Settings > Appraisal trigger, or `/rdef appraisal trigger middle | none`; kept per character):
+  **Middle click** (the default) or **None**, for a middle button you use for something else in AC (autorun).
+* **Your Appraise key**: RynthCore Settings > Hotkeys, action "Appraise the selected / hovered object" (not
+  bound by default): the object under the mouse, else your selection; opens the window. Works with either
+  trigger, and pinned too.
 * **Your own selection**: a click in the world or a pack, the selection keys, a radar dot or nameplate.
-  Pinned (the pin in its title, or `/rdef appraisal pin`), only a middle-click changes it.
+  Pinned (the pin in its title, or `/rdef appraisal pin`), only a middle-click (with the Middle click trigger) or
+  your Appraise key changes it.
 * **Never the bot's selections**: anything a plugin selects through the API (RynthAi's targets, its looting).
 
 A new pick is appraised (the server is asked unless it just answered); a creature's health is asked for every

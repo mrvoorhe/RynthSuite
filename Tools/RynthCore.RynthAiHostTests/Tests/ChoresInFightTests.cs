@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using RynthCore.Plugin.RynthAi;
+using RynthCore.Plugin.RynthAi.LegacyUi;
 using RynthCore.Plugin.RynthAi.Loot;
 using RynthCore.RynthAiHostTests.Fakes;
 using RynthCore.RynthAiTests.Harness;
@@ -24,7 +25,16 @@ internal static class ChoresInFightTests
         r.Add("chores: a fight is a monster in Monster Range or on top of us; never with the macro or combat off", FightSignal);
         r.Add("chores: AutoCram waits while a monster is on us, and crams once the fight is over", CramWaitsForFight);
         r.Add("chores: AutoCram stands down while RynthSort's auto-sort is on (they fought); off again, it crams; /ub autocram by hand still runs", CramOffWithAutoSort);
+        r.Add("chores: Auto Cram is off for a character with no saved choice; a saved profile keeps its own (auto-sort reports 2026-12-06)", CramDefaultOff);
         r.Add("chores: AutoCram runs with the macro off while the Item Tool's chest looter runs (#rynth-issues 2026-11-24)", CramDuringChestLooter);
+    }
+
+    private static void CramDefaultOff()
+    {
+        var json = RynthAiJsonContext.Default.LegacyUiSettings;
+        Check.False(new LegacyUiSettings().EnableAutocram, "a new character: Auto Cram off");
+        Check.False(System.Text.Json.JsonSerializer.Deserialize("{\"EnableAutostack\":true}", json)!.EnableAutocram, "a profile with no Auto Cram choice: off");
+        Check.True(System.Text.Json.JsonSerializer.Deserialize("{\"EnableAutocram\":true}", json)!.EnableAutocram, "a profile that turned it on keeps it");
     }
 
     private static CombatManager.ScannedTarget At(double yards) =>

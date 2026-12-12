@@ -50,6 +50,8 @@
     <Compile Include="..\Shared\CombatText.cs" Link="Shared\CombatText.cs" />
     <!-- One logged, guarded way to use an object (who used what, and why). -->
     <Compile Include="..\Shared\UseAudit.cs" Link="Shared\UseAudit.cs" />
+    <!-- One server under two spellings (announced world name, launcher name): the compact key that finds its folder. -->
+    <Compile Include="..\Shared\ServerNameKey.cs" Link="Shared\ServerNameKey.cs" />
     <!-- Movement calls logged with the subsystem that sent them (stuck-cast diagnosis, 2026-10-05). -->
     <Compile Include="..\Shared\MoveAudit.cs" Link="Shared\MoveAudit.cs" />
     <!-- One server action at a time, paced on the server's answers (stuck use/cast, 2026-10-06). -->

@@ -122,7 +122,7 @@ public class SpellManager
             _nameToIds = SpellDatabase.BuildNameToIdsMap();
             // ACECustom catalog: school/level/target for the Spells window and buff profiles.
             SpellCatalog.EnsureLoaded(msg => _host.WriteToChat(msg, 2));
-            _host.WriteToChat($"[RynthAi] Magic System Online: {SpellDictionary.Count} spells loaded.", 1);
+            RoutineChat.Diagnostic(_host, $"[RynthAi] Magic System Online: {SpellDictionary.Count} spells loaded.");
         }
         catch (Exception ex)
         {

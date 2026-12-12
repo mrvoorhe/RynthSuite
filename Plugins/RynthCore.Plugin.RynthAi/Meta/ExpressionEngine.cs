@@ -3692,9 +3692,12 @@ internal sealed partial class ExpressionEngine
             ["EnableCombineSalvage"]= (() => B(s.EnableCombineSalvage),v => s.EnableCombineSalvage= ToDouble(v) != 0),
             ["SalvageWithoutPanel"] = (() => B(s.SalvageWithoutPanel), v => s.SalvageWithoutPanel = ToDouble(v) != 0),
             ["LootSalvageWithoutUst"] = (() => B(s.LootSalvageWithoutUst), v => s.LootSalvageWithoutUst = ToDouble(v) != 0),
-            ["PeaceModeWhenIdle"]   = (() => B(s.PeaceModeWhenIdle),   v => s.PeaceModeWhenIdle   = ToDouble(v) != 0),
+            ["PeaceModeWhenIdle"]   = (() => B(s.PeaceModeWhenIdle),   v => { SettingChangeLog.NoteCommand("setsetting PeaceModeWhenIdle " + v); s.PeaceModeWhenIdle = ToDouble(v) != 0; }),
             ["ChatLootRule"]    = (() => B(s.ChatLootRule),    v => s.ChatLootRule    = ToDouble(v) != 0),
             ["ChatLootPickups"]      = (() => B(s.ChatLootPickups),      v => s.ChatLootPickups      = ToDouble(v) != 0),
+            ["ChatLootDetails"] = (() => B(s.ChatLootDetails), v => s.ChatLootDetails = ToDouble(v) != 0),
+            ["ChatCasting"]     = (() => B(s.ChatCasting),     v => s.ChatCasting     = ToDouble(v) != 0),
+            ["ChatStatus"]      = (() => B(s.ChatStatus),      v => s.ChatStatus      = ToDouble(v) != 0),
             ["RearmAfterVitals"]    = (() => B(s.RearmAfterVitals),    v => s.RearmAfterVitals    = ToDouble(v) != 0),
             ["FastWeaponSwap"]      = (() => B(s.FastWeaponSwap),      v => s.FastWeaponSwap      = ToDouble(v) != 0),
             ["RebuffWhenIdle"]      = (() => B(s.RebuffWhenIdle),      v => s.RebuffWhenIdle      = ToDouble(v) != 0),
@@ -3806,6 +3809,7 @@ internal sealed partial class ExpressionEngine
             // VTank-meta migration (Phase 2): fields existed but weren't exposed here.
             ["CorpseApproachRangeMax"] = (() => D(s.CorpseApproachRangeMax), v => { if (double.TryParse(v, System.Globalization.NumberStyles.Any, CultureInfo.InvariantCulture, out double d)) s.CorpseApproachRangeMax = d; }),
             ["CorpseApproachRangeMin"] = (() => D(s.CorpseApproachRangeMin), v => { if (double.TryParse(v, System.Globalization.NumberStyles.Any, CultureInfo.InvariantCulture, out double d)) s.CorpseApproachRangeMin = d; }),
+            ["WalkToCorpseMin"]        = (() => B(s.WalkToCorpseMin),        v => s.WalkToCorpseMin = ToDouble(v) != 0),   // Ranges > Walk to Corpse Min before opening
             ["ManaStoneKeepCount"]     = (() => I(s.ManaStoneKeepCount),     v => { if (int.TryParse(v, out int i)) s.ManaStoneKeepCount = i; }),
             ["ManaTapMacroOff"]        = (() => B(s.ManaTapMacroOff),        v => s.ManaTapMacroOff = ToDouble(v) != 0),   // Items > Mana Stone Tapping > With macro off
             ["RebuffSecondsRemaining"] = (() => I(s.RebuffSecondsRemaining), v => { if (int.TryParse(v, out int i)) s.RebuffSecondsRemaining = i; }),

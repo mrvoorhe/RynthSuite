@@ -118,6 +118,21 @@ public partial class CombatManager
     /// </summary>
     public Func<string>? OursInFlight { get; set; }
 
+    /// <summary>
+    /// Something of ours the change to Peace would cancel on the server, or that is still answering
+    /// ("" = none): a paced action, a cast, a weapon swap, a loot move or use. The busy count is
+    /// left out when asked, for the animation-stuck watch (R-20261211-215549-ea15).
+    /// </summary>
+    internal string OursInFlightNow(bool withBusyCount)
+    {
+        if (ActionPacer.Outstanding(_host, out var open) && open != null) return $"{open.Kind} '{open.Label}' ({open.Who})";
+        if (IsCastInFlight()) return "a cast of ours";
+        if (withBusyCount && BusyCount != 0) return $"the busy count ({BusyCount})";
+        if (_weaponSwapGate != null && (_weaponSwapGate.HeldBy.Length > 0 || (_weaponSwapGate.Claims > 0 && _weaponSwapGate.MsSinceLastSwap < 3000)))
+            return "a weapon swap";
+        try { return OursInFlight?.Invoke() ?? ""; } catch { return ""; }
+    }
+
     /// <summary>Recovery state for tests and diagnostics.</summary>
     internal bool MagicBusyRecoveryRunning => _magicBusyPeaceSentAt != DateTime.MinValue;
 
@@ -163,16 +178,7 @@ public partial class CombatManager
         }
 
         // Nothing of ours that the change would cancel on the server, and no swap of the hands.
-        string inFlight = "";
-        if (ActionPacer.Outstanding(_host, out var open) && open != null) inFlight = $"{open.Kind} '{open.Label}' ({open.Who})";
-        else if (IsCastInFlight()) inFlight = "a cast of ours";
-        else if (BusyCount != 0) inFlight = $"the busy count ({BusyCount})";
-        else if (_weaponSwapGate != null && (_weaponSwapGate.HeldBy.Length > 0 || (_weaponSwapGate.Claims > 0 && _weaponSwapGate.MsSinceLastSwap < 3000)))
-            inFlight = "a weapon swap";
-        else
-        {
-            try { inFlight = OursInFlight?.Invoke() ?? ""; } catch { inFlight = ""; }
-        }
+        string inFlight = OursInFlightNow(withBusyCount: true);
         if (inFlight.Length > 0)
         {
             if (!_magicBusyWaitLogged)

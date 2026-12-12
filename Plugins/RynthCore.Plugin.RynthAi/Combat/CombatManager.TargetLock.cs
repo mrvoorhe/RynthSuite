@@ -47,6 +47,8 @@ public partial class CombatManager
         var wo = _worldFilter[id];
         if (wo == null) return "it isn't known yet (try again in a moment)";
         if ((int)wo.ObjectClass != (int)AcObjectClass.Monster || IsSpellProjectileName(wo.Name)) return $"{wo.Name} isn't a monster";
+        // The scan never fights one, so a lock on it would only wait and time out: say so now.
+        if (IsPlayerOrPet != null && IsPlayerOrPet(id)) return $"{wo.Name} is a player or a player's pet";
         if (_host.HasObjectIsAttackable && !_host.ObjectIsAttackable(unchecked((uint)id))) return $"{wo.Name} can't be attacked";
         if (_worldFilter.GetHealthRatio(id) == 0f || _recentlyKilled.ContainsKey(id)) return $"{wo.Name} is dead";
         return null;
@@ -106,7 +108,7 @@ public partial class CombatManager
                 return false;
             }
             _host.Log($"[CombatTarget] target lock on 0x{(uint)fid:X8} '{name}' ended: {end}");
-            _host.WriteToChat($"[RynthAi] Target lock on {name} ended: {end}.", 1);
+            RoutineChat.Write(_host, _settings.ChatStatus, $"[RynthAi] Target lock on {name} ended: {end}.");
             return false;
         }
 

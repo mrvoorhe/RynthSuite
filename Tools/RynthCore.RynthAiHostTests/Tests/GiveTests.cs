@@ -20,6 +20,7 @@ internal static class GiveTests
 {
     private const uint Player = 0x50000F01;
     private const uint Npc = 0x80281000;
+    private const uint Friend = 0x50000F02;   // another player
     private const uint Mote1 = 0x80281101, Mote2 = 0x80281102, Mote3 = 0x80281103, WornMote = 0x80281104, Other = 0x80281105;
     private const BindingFlags Any = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
 
@@ -31,6 +32,8 @@ internal static class GiveTests
         r.Add("give: /ub givep matches part of the name", UbGivePartial);
         r.Add("give: a meta's /ub give hands over every match too (it used to take /mt give's one)", MetaUbGivesAll);
         r.Add("give: give-all never hands over RynthAi's own items, attuned or equipped ones", GiveAllSkipsProtected);
+        r.Add("give: an attuned quest item goes to an NPC by /ub give and /mt give alike, never to a player (R-20261211-200404-79de)", AttunedGoesToNpcOnly);
+        r.Add("give: /mt give skips RynthAi's own items as /ub give does and gives the first unprotected match", MtGiveSkipsProtected);
         r.Add("give: a running meta's give-all also keeps what the loot profile keeps; a typed one does not", GiveAllLootKeepOnlyForMeta);
         r.Add("give: give-all logs every stack it queues and caps one command at 500", GiveAllLogsAndCaps);
         r.Add("give: a delayed /ub give keeps the standing of the line that queued it", DelayedGiveKeepsStanding);
@@ -98,9 +101,19 @@ internal static class GiveTests
         public long Now;
         public readonly WorldObjectCache Cache;
 
-        public World()
+        /// <param name="bitfields">Give the host GetObjectBitfield: the NPC reads 0 (not a
+        /// player, not attackable) and a second player, Friend, reads player.</param>
+        public World(bool bitfields = false)
         {
             FakeHost.Reset();
+            if (bitfields)
+            {
+                FakeHost.Names[Friend] = "Friend";
+                FakeHost.Positions[Friend] = (0x1048002Au, 102f, 100f, 0f);
+                FakeHost.ItemTypes[Friend] = 0x10;
+                FakeHost.Bitfields[Friend] = 0x8 | 0x10;   // player, attackable
+                FakeHost.Bitfields[Npc] = 0x0;
+            }
             FakeHost.SalvageCalls = true;   // MoveItemExternal + GetObjectWielderInfo (Wielded)
             FakeHost.GiveCalls = true;
             FakeHost.Names[Player] = "Giver";
@@ -132,6 +145,7 @@ internal static class GiveTests
             Set("_loginComplete", true);
             Set("_giveClock", (Func<long>)(() => Now));
             foreach (uint id in new[] { Npc, Mote1, Mote2, Mote3, WornMote, Other }) Cache.OnCreateObject(id);
+            if (bitfields) Cache.OnCreateObject(Friend);
             Cache.Tick();
         }
 
@@ -238,12 +252,64 @@ internal static class GiveTests
         w2.Run("/ub give Mana Mote to Town Crier");
         Check.True(FakeHost.Gives.Count == 1 && FakeHost.Gives[0].Item == Mote3, "a monster rule's weapon and off hand stay");
 
-        // An attuned item can't be given, and isn't tried.
-        var w3 = new World();
+        // An attuned item can't go to a player, and isn't tried.
+        var w3 = new World(bitfields: true);
         foreach (uint id in new[] { Mote1, Mote2, Mote3 }) FakeHost.Ints[(id, 114u)] = 1;
-        w3.Run("/ub give Mana Mote to Town Crier");
-        Check.Eq(FakeHost.Gives.Count, 0, "attuned motes are not given");
+        w3.Run("/ub give Mana Mote to Friend");
+        Check.Eq(FakeHost.Gives.Count, 0, "attuned motes are not given to a player");
         Check.True(w3.ChatWith("Nothing to give") == 1, "and it says why nothing was queued");
+    }
+
+    // A public quest meta hands its attuned quest item to the NPC with /ub give: RynthAi said
+    // "every item ... is protected" while /mt give handed it over. Quests take attuned items;
+    // only a player can't receive one.
+    private static void AttunedGoesToNpcOnly()
+    {
+        foreach (bool bitfields in new[] { false, true })
+        {
+            string how = bitfields ? " (bitfield readable)" : " (no bitfield)";
+            var ub = new World(bitfields);
+            FakeHost.Ints[(Mote1, 114u)] = 1;
+            ub.Run("/ub give Mana Mote to Town Crier");
+            Check.Eq(FakeHost.Gives.Count, 3, "/ub give: the attuned mote goes to the NPC with the rest" + how);
+            Check.True(ub.GivenItems.Contains(Mote1), "the attuned one among them" + how);
+
+            var mt = new World(bitfields);
+            FakeHost.Ints[(Mote1, 114u)] = 1;
+            mt.Run("/mt give Mana Mote to Town Crier");
+            Check.Eq(FakeHost.Gives.Count, 1, "/mt give: one item to the NPC" + how);
+            Check.Eq(FakeHost.Gives[0].Item, Mote1, "the attuned first match" + how);
+        }
+
+        // To a player both refuse it, /mt give moving on to the next match.
+        var ubP = new World(bitfields: true);
+        FakeHost.Ints[(Mote1, 114u)] = 1;
+        ubP.Run("/ub give Mana Mote to Friend");
+        Check.False(ubP.GivenItems.Contains(Mote1), "/ub give: not the attuned one to a player");
+        Check.Eq(ubP.LogWith("skipped 0x80281101 'Mana Mote': attuned"), 1, "logged");
+
+        var mtP = new World(bitfields: true);
+        FakeHost.Ints[(Mote1, 114u)] = 1;
+        mtP.Run("/mt give Mana Mote to Friend");
+        Check.Eq(FakeHost.Gives.Count, 1, "/mt give: one item to the player");
+        Check.True(FakeHost.Gives[0].Item != Mote1 && FakeHost.Gives[0].Target == Friend, "the next match, not the attuned one");
+    }
+
+    private static void MtGiveSkipsProtected()
+    {
+        var w = new World();
+        w.S.ItemRules.Add(new ItemRule { Id = unchecked((int)Mote1), Name = "Mana Mote" });
+        w.Run("/mt give Mana Mote to Town Crier");
+        Check.Eq(FakeHost.Gives.Count, 1, "one item");
+        Check.True(FakeHost.Gives[0].Item != Mote1, "not the one on RynthAi's Weapons list");
+        Check.Eq(w.LogWith("skipped 0x80281101 'Mana Mote': on RynthAi's Weapons list"), 1, "the skip is logged");
+
+        var all = new World();
+        foreach (uint id in new[] { Mote1, Mote2, Mote3 })
+            all.S.ConsumableRules.Add(new ConsumableRule { Id = unchecked((int)id), Name = "Mana Mote" });
+        all.Run("/mt give Mana Mote to Town Crier");
+        Check.Eq(FakeHost.Gives.Count, 0, "every match protected: nothing goes");
+        Check.True(all.ChatWith("Nothing to give") == 1, "and it says why");
     }
 
     private static string KeepEverythingProfile()

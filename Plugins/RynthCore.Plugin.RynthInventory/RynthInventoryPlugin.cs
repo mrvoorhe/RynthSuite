@@ -401,7 +401,22 @@ public sealed class RynthInventoryPlugin : RynthPluginBase
         CharacterSnapshot? saved = InventoryStore.Load(path, out _);
         if (saved == null && account != "unknown")
             saved = InventoryStore.Load(_c.Store.PathFor(server, "unknown", character), out _);
-        if (saved != null && InventoryIndex.SameName(saved.Character, character))
+        if (saved == null && _c.Store.FindSiblingFile(server, account, character) is string sibling)
+        {
+            // Saved under another spelling of this server (the announced world name against the
+            // launcher's name, after a reload in world): read it there and keep its server name,
+            // so later saves go back into that same folder instead of starting a second one.
+            saved = InventoryStore.Load(sibling, out _);
+            if (saved != null && saved.Server.Trim().Length > 0 && InventoryIndex.SameName(saved.Server, server))
+            {
+                server = saved.Server.Trim();
+                _c.Server = server;
+                path = _c.Store.PathFor(server, account, character);
+                Host.Log($"[RynthInventory] {character}: no file under this server spelling; using {sibling}");
+            }
+            else saved = null;
+        }
+        if (saved != null && string.Equals(saved.Character.Trim(), character.Trim(), StringComparison.OrdinalIgnoreCase))
         {
             saved.Account = account;
             saved.CharacterId = player;

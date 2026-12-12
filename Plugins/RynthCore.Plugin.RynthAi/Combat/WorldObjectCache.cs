@@ -153,6 +153,34 @@ public class WorldObjectCache
     private uint _playerId; // set at login; health updates for self are ignored
     private DateTime _loginTime = DateTime.MinValue; // when SetPlayerId was called
 
+    // Monster location tracker (2026-12-11, RynthAiPlugin.MobLocations.cs): the ids of creatures
+    // as they are first classified with a place in the world, queued under _gate and taken on the
+    // plugin's tick, where the tracker's gate reads the rest. Nothing heavy happens in here. Only
+    // the create / classify paths queue, never a health update: that one comes mid-chase.
+    private readonly List<uint> _sightings = new();
+    private const int MaxQueuedSightings = 4096;
+
+    /// <summary>Queue first classifications for the monster location tracker (off: nothing is queued). Any thread.</summary>
+    internal volatile bool CaptureSightings;
+
+    /// <summary>Moves the queued sightings into <paramref name="into"/> (the plugin's tick).</summary>
+    internal void DrainSightings(List<uint> into)
+    {
+        lock (_gate)
+        {
+            if (_sightings.Count == 0) return;
+            into.AddRange(_sightings);
+            _sightings.Clear();
+        }
+    }
+
+    /// <summary>Caller holds _gate. A world (0x8...) object only: pack items and players never.</summary>
+    private void QueueSighting(uint uid)
+    {
+        if (!CaptureSightings || uid < 0x80000000u || uid >= 0xC0000000u) return;
+        if (_sightings.Count < MaxQueuedSightings) _sightings.Add(uid);
+    }
+
     public WorldObjectCache(RynthCoreHost host)
     {
         _host = host;
@@ -602,6 +630,7 @@ public class WorldObjectCache
                     _creatures.Add(id);
                     _landscape.Add(id);
                     _byId[id] = Make(id, name, AcObjectClass.Monster);
+                    QueueSighting(uid);   // the tracker waits for its position
                     return;
                 }
 
@@ -664,6 +693,7 @@ public class WorldObjectCache
                     _creatures.Add(id);
                     _landscape.Add(id);
                     _byId[id] = Make(id, name, AcObjectClass.Monster);
+                    QueueSighting(uid);
                     return;
                 }
 
@@ -725,6 +755,7 @@ public class WorldObjectCache
                 _landscape.Add(id);
                 _byId[id] = Make(id, name, AcObjectClass.Monster);
                 TraceClassify(uid, hasName, hasPos, gotType, gotType ? typeFlags : 0u, "attackable->creature");
+                QueueSighting(uid);
                 return;
             }
 
@@ -1088,7 +1119,7 @@ public class WorldObjectCache
                 if ((bf & BfPlayer) != 0) cls = AcObjectClass.Player;
                 else if ((bf & BfAttackable) == 0) cls = AcObjectClass.Npc;
             }
-            if (cls == AcObjectClass.Monster) _creatures.Add(id);
+            if (cls == AcObjectClass.Monster) { _creatures.Add(id); QueueSighting(uid); }
             _byId[id] = Make(id, name ?? string.Empty, cls);
             _reclassifySkipState.Remove(uid); // diagnostic state cleared on success
         }
@@ -2048,6 +2079,14 @@ public class WorldObjectCache
     /// so the caller can wait for them instead of finishing the container without them.
     /// </summary>
     public List<WorldObject> RescueContainedItems(int containerId, IReadOnlyCollection<WorldObject> known, out int unread)
+        => RescueContainedItems(containerId, known, out unread, null);
+
+    /// <summary>
+    /// <see cref="RescueContainedItems(int, IReadOnlyCollection{WorldObject}, out int)"/> leaving out the ids
+    /// <paramref name="ignore"/> says yes to: a regenerated chest's ghosts, which the client still lists
+    /// but the server destroyed (R-20261212-181747-29b0). They are neither rescued nor counted unread.
+    /// </summary>
+    public List<WorldObject> RescueContainedItems(int containerId, IReadOnlyCollection<WorldObject> known, out int unread, Func<int, bool>? ignore)
     {
         unread = 0;
         var rescued = new List<WorldObject>();
@@ -2066,6 +2105,7 @@ public class WorldObjectCache
         {
             int id = unchecked((int)buf[i]);
             if (id == 0 || have.Contains(id)) continue;
+            if (ignore != null && ignore(id)) continue;
             WorldObject? wo = this[id];
             if (wo == null) { unread++; continue; }
             if (wo.ObjectClass == AcObjectClass.Corpse || wo.ObjectClass == AcObjectClass.Monster) continue;

@@ -86,7 +86,7 @@ internal static class LootLateIdTests
         public readonly RynthAiPlugin P = new();
         public readonly LegacyUiSettings S = new()
         {
-            IsMacroRunning = true, EnableLooting = true, EnableCombat = false, LootOwnership = 0,
+            IsMacroRunning = true, EnableLooting = true, ChatLootDetails = true, EnableCombat = false, LootOwnership = 0,
             LootContentSettleMs = 0, LootEmptyCorpseMs = 0, StopLootingWhenPackFull = false,
             LootAssessWindowMs = 200, LootCorpseTimeoutMs = 12_000,
         };

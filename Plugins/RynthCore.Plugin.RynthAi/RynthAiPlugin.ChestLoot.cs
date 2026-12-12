@@ -243,7 +243,10 @@ public sealed partial class RynthAiPlugin
         _lootChestId = id;
         _openedContainerId = id;
         _openedContainerAt = _chestCandidateSince != 0 ? _chestCandidateSince : now;
-        _openedContainerInventoryObservedAt = _chestCandidateInvSeenAt;
+        // Not _chestCandidateInvSeenAt: the chest's contents for this open are judged by the gate, which
+        // sets the observed time itself once the open's items are in (R-20261212-181747-29b0).
+        _openedContainerInventoryObservedAt = 0;
+        _chestGate.BeginOpen(id);
         _lastLootActionAt = 0;
         ResetLootTally();
         _corpseIdsRequested = false;
@@ -284,7 +287,7 @@ public sealed partial class RynthAiPlugin
 
         string chestName = _objectCache?[chestId]?.Name is { Length: > 0 } cn ? cn : "the chest";
         if (sayNothingMatched && NothingLootedLine(chestName, chest: true) is { } nothingLine)
-            ChatLine(nothingLine);
+            LootDetailLine(nothingLine);
         if (leaveOpen)
         {
             string done = why == "completed"

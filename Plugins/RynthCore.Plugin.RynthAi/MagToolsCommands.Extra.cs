@@ -139,7 +139,10 @@ public sealed partial class RynthAiPlugin
 
         WorldObject? target = null;
         uint sel = Host.GetSelectedItemId();
-        if (!closest && sel != 0 && _objectCache[unchecked((int)sel)] is { ObjectClass: AcObjectClass.Monster } picked)
+        // A player or a player's pet the cache files as a monster is never attacked from here either
+        // (a 2026-12-05 Discord report, a PvP server; metas send this command): not the selection, not the closest.
+        if (!closest && sel != 0 && _objectCache[unchecked((int)sel)] is { ObjectClass: AcObjectClass.Monster } picked
+            && !IsPlayerOrPet(sel))
             target = picked;
         if (target == null)
         {
@@ -148,6 +151,7 @@ public sealed partial class RynthAiPlugin
             foreach (WorldObject wo in _objectCache.GetLandscapeObjects())
             {
                 if (wo.ObjectClass != AcObjectClass.Monster || _objectCache.GetHealthRatio(wo.Id) == 0f) continue;
+                if (wo.Id == me || IsPlayerOrPet(unchecked((uint)wo.Id))) continue;
                 double d = _objectCache.Distance(me, wo.Id);
                 if (d < best) { best = d; target = wo; }
             }
@@ -393,8 +397,12 @@ public sealed partial class RynthAiPlugin
     /// items RynthAi itself uses (the Weapons and Consumables lists, every monster rule's weapon and
     /// off hand) and items the server won't let go (attuned, retained) are always protected.
     /// <paramref name="includeLootKeep"/> adds the active loot profile's Keep / Keep # rules.
+    /// <paramref name="giveTo"/> is the receiver of a give: an attuned item can't go to a player
+    /// (or a vendor), but handing one to an NPC is how quests take their attuned quest items, so
+    /// for a give attuned is protected only when the receiver is a player (R-20261211-200404-79de).
+    /// Without a receiver (a vendor sale) it always is.
     /// </summary>
-    internal string? ItemProtectionReason(WorldObject wo, bool includeLootKeep)
+    internal string? ItemProtectionReason(WorldObject wo, bool includeLootKeep, WorldObject? giveTo = null)
     {
         if (WorldObjectCache.IsWieldedByPlayer(Host, wo)) return "equipped";
         var s = _dashboard?.Settings;
@@ -409,12 +417,26 @@ public sealed partial class RynthAiPlugin
             }
             catch { return "RynthAi's item lists could not be read"; }
         }
-        if (wo.Values(114 /* Attuned */, 0) > 0) return "attuned";
+        if (wo.Values(114 /* Attuned */, 0) > 0 && (giveTo == null || IsPlayerReceiver(giveTo))) return "attuned";
         uint id = unchecked((uint)wo.Id);
         if (Host.HasGetObjectBitfield && Host.TryGetObjectBitfield(id, out uint bf) && (bf & 0x01000000u) != 0) return "retained";
         if (Host.HasGetObjectBoolProperty && Host.TryGetObjectBoolProperty(id, 91 /* Retained */, out bool retained) && retained) return "retained";
         if (includeLootKeep && IsKeptByLootProfile(wo)) return "kept by the loot profile";
         return null;
+    }
+
+    /// <summary>
+    /// The receiver of a give is a player: classified so, or its weenie bitfield says player (0x8).
+    /// NPCs are not always classified Npc (a non-attackable creature can stay Unknown or Vendor),
+    /// so "not a player" is the test, not "an NPC". Should a player slip through, the server
+    /// refuses the attuned give, which costs a refusal line and nothing else.
+    /// </summary>
+    private bool IsPlayerReceiver(WorldObject target)
+    {
+        if (target.ObjectClass == AcObjectClass.Player) return true;
+        return Host.HasGetObjectBitfield
+            && Host.TryGetObjectBitfield(unchecked((uint)target.Id), out uint bf)
+            && (bf & 0x8u) != 0;
     }
 
     /// <summary>The vendor closed: its buy / sell lists no longer mean anything.</summary>

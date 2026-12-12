@@ -45,6 +45,7 @@ public sealed partial class RynthAiPlugin
     internal void NoteLootRightsText(string? text)
     {
         if (string.IsNullOrEmpty(text) || text.Length > 200) return;
+        NotePickupRefusalText(text);   // "Source item not found!" and the like name a pickup refusal
         if (!text.Contains("loot", StringComparison.Ordinal)) return;   // all the lines we read say it
         if (_lootRightsLines.Count < 64) _lootRightsLines.Enqueue((text, CorpseNowMs));
     }

@@ -23,6 +23,7 @@ internal static class KeepHuntingAfterDeathTests
         r.Add("keep hunting (11-13): /ra hunt death answers, sets it, says why not with the usage", Command);
         r.Add("keep hunting (11-13): KeepHuntingAfterDeath is off by default and round-trips (saved, copied)", Setting);
         r.Add("hunt (2026-11-16): a walk that ran out leaves nav on with no walk left, not off until the next walk", NavStaysOn);
+        r.Add("hunt (2026-12-06): the player turning Nav off ends the hunt, says so once; nav's own stops and a meta's don't", PlayerNavOffEndsHunt);
     }
 
     private static void Decide()
@@ -113,6 +114,58 @@ internal static class KeepHuntingAfterDeathTests
         h.S.EnableNavigation = false;
         h.Call("TickOutdoorHunt");
         Check.False(h.S.EnableNavigation, "nav off mid-walk: left off");
+    }
+
+    private static void PlayerNavOffEndsHunt()
+    {
+        // The Nav switch (SetSubsystemEnabled 2: every dashboard look, the Mini Remote, a hotkey, the phone remote).
+        var g = new Rig();
+        g.Dash.PlayerTurnedNavOff = () => g.Call("EndHuntForPlayerNavOff");   // as OnLoginCompleteCore wires it
+        g.Hunting();
+        FakeHost.Chat.Clear();
+        g.Dash.SetSubsystemEnabled(2, false);
+        Check.False(g.P.HuntActive, "the Nav switch off: the hunt is off");
+        Check.False(g.S.EnableNavigation, "and nav stays off");
+        g.Call("TickOutdoorHunt");
+        Check.False(g.S.EnableNavigation, "a tick later: still off (the hunt doesn't turn it back on)");
+        Check.Eq(FakeHost.Chat.FindAll(l => l.Contains("Hunt off: you turned Nav off")).Count, 1, "said once in chat: " + g.All);
+        g.Dash.SetSubsystemEnabled(2, false);
+        Check.Eq(FakeHost.Chat.FindAll(l => l.Contains("Hunt off")).Count, 1, "nav off again with no hunt: nothing said");
+
+        // The Nav panel's Stop (stopNav).
+        var n = new Rig();
+        n.Dash.PlayerTurnedNavOff = () => n.Call("EndHuntForPlayerNavOff");
+        n.Hunting();
+        n.Dash.HandleNavCommand("{\"Cmd\":\"stopNav\"}");
+        Check.False(n.P.HuntActive, "the Nav panel's Stop: the hunt is off");
+
+        // Nav's own stops (a walk's end, CompleteOnceRoute) and a meta's enablenav don't go through it: the hunt runs on.
+        var b = new Rig();
+        b.Dash.PlayerTurnedNavOff = () => b.Call("EndHuntForPlayerNavOff");
+        b.Hunting();
+        b.S.EnableNavigation = false;    // the bot's own nav off
+        b.Call("TickOutdoorHunt");
+        Check.True(b.P.HuntActive, "the bot's nav off: the hunt runs on");
+
+        // Switching nav on, or another subsystem off, leaves the hunt alone.
+        var o = new Rig();
+        o.Dash.PlayerTurnedNavOff = () => o.Call("EndHuntForPlayerNavOff");
+        o.Hunting();
+        o.Dash.SetSubsystemEnabled(2, true);
+        o.Dash.SetSubsystemEnabled(0, false);
+        Check.True(o.P.HuntActive, "nav on / combat off: the hunt runs on");
+
+        // A hunt the macro's stop left waiting to come back with the macro: dropped too.
+        var m = new Rig();
+        m.Dash.PlayerTurnedNavOff = () => m.Call("EndHuntForPlayerNavOff");
+        m.Hunting();
+        m.S.IsMacroRunning = false;
+        m.Call("TickOutdoorHunt");       // the macro's stop: the hunt waits to start again
+        Check.True((bool)m.Get("_huntResumePending")!, "waiting for the macro");
+        FakeHost.Chat.Clear();
+        m.Dash.SetSubsystemEnabled(2, false);
+        Check.False((bool)m.Get("_huntResumePending")!, "nav off: it no longer comes back with the macro");
+        Check.True(m.All.Contains("Hunt off: you turned Nav off"), "said: " + m.All);
     }
 
     private static void PauseAndRestart()

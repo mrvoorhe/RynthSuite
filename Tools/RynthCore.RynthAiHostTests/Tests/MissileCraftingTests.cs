@@ -42,6 +42,11 @@ internal static class MissileCraftingTests
         // which takes them off; combat put them back, crafting took them off again, then both gave up.
         r.Add("missile crafting: arrows on after 70 used-up stacks the tracker still lists are on (no use that takes them off)", WalkTrackerAmmoPastUsedUpStacks);
         // R-20261205-201024-4d2a: a weapon in hand cut off the end of the read, taken off at each macro start.
+        r.Add("ammo kind (2026-12-11 Discord report): the kinds, the pin and the skill line, offline", AmmoKindRules);
+        r.Add("ammo kind: Highest available makes Deadly Prismatic with Greater Prismatic bundles in the pack too", AmmoKindHighest);
+        r.Add("ammo kind: pinned to Greater Prismatic, the Deadly bundles are left alone", AmmoKindPinned);
+        r.Add("ammo kind: Deadly under the 90% line, Greater is made and chat says why", AmmoKindSkippedForSkill);
+        r.Add("ammo kind: pinned to Deadly Prismatic under the 90% line with arrows carried, no Greater is made", AmmoKindPinnedTooHard);
         r.Add("wield read: the SDK reads every entry the engine has, 1000 of them, not the first 64 or 256", WieldReadHasNoCap);
     }
 
@@ -218,11 +223,11 @@ internal static class MissileCraftingTests
     // walk filed under a container as "not in hand", saw no launcher, and never started, with nothing
     // in chat or the log. The rig above has no GetContainerContents, so its tests never met the walk.
 
-    private const uint SidePack = 0x80000610, WalkHeads = 0x80000611, WalkShafts = 0x80000612, WalkMade = 0x80000613;
+    private const uint SidePack = 0x80000610, WalkHeads = 0x80000611, WalkShafts = 0x80000612, WalkMade = 0x80000613, GreaterHeads = 0x80000614;
     private const uint ContainerType = 0x200;   // ITEM_TYPE container: the walk opens it
 
     /// <summary>The engine's walk as it is: wielded gear in the player's own contents, with no container.</summary>
-    private static MissileCraftingManager WalkRig(bool tracker, Action arrange, int fletching = 470)
+    private static MissileCraftingManager WalkRig(bool tracker, Action arrange, int fletching = 470, string tier = "")
     {
         PaceOff();
         FakeHost.Reset();
@@ -247,13 +252,98 @@ internal static class MissileCraftingTests
         arrange();
 
         var host = FakeHost.Create(Player);
-        _cache = FakeHost.MakeCache(host, Player, new[] { Crossbow, Bow, Quarrels, Arrows, WalkHeads, WalkShafts, SidePack });
-        var cm = new MissileCraftingManager(host, new LegacyUiSettings { EnableMissileCrafting = true });
+        _cache = FakeHost.MakeCache(host, Player, new[] { Crossbow, Bow, Quarrels, Arrows, WalkHeads, WalkShafts, SidePack, GreaterHeads });
+        var cm = new MissileCraftingManager(host, new LegacyUiSettings { EnableMissileCrafting = true, MissileCraftTier = tier });
         cm.SetObjectCache(_cache);
         var skills = new CharacterSkills(host);
         skills.SetPlayerId(Player);
         cm.SetCharacterSkills(skills);
         return cm;
+    }
+
+    // ── Ammo to make (a 2026-12-11 Discord report: "make only deadly prismatic? I forgot I had greater
+    // prismatic in my bags"). Highest available (the default) is the best kind the bundles and
+    // Fletching make reliably; a pinned kind makes only that one.
+
+    private static void AmmoKindRules()
+    {
+        Check.Eq(AmmoRecipes.TierOfOutput("Deadly Prismatic Arrow", WeaponCategory.Bow), "Deadly Prismatic", "bow kind");
+        Check.Eq(AmmoRecipes.TierOfOutput("Greater Prismatic Atlatl Dart", WeaponCategory.Atlatl), "Greater Prismatic", "atlatl kind");
+        Check.Eq(AmmoRecipes.TierOfOutput("Deadly Prismatic Quarrel", WeaponCategory.Crossbow), "Deadly Prismatic", "crossbow kind");
+        Check.Eq(AmmoRecipes.TierOfOutput("Arrow", WeaponCategory.Bow), "Plain", "plain arrows");
+        Check.Eq(AmmoRecipes.Tiers[0], "Deadly Prismatic", "best kind first");
+        Check.Eq(AmmoRecipes.Tiers[1], "Greater Prismatic", "then Greater Prismatic");
+        Check.True(AmmoRecipes.Tiers.Count == AmmoRecipes.Tiers.Distinct(StringComparer.OrdinalIgnoreCase).Count(), "each kind once");
+        Check.Eq(AmmoRecipes.ResolveTier("deadly  prismatic"), "Deadly Prismatic", "typed kind, any case and spacing");
+        Check.Eq(AmmoRecipes.ResolveTier(""), "", "empty = Highest available");
+        Check.Eq(AmmoRecipes.ResolveTier("Highest available"), "", "Highest available");
+        Check.Eq(AmmoRecipes.ResolveTier("highest"), "", "highest");
+        Check.True(AmmoRecipes.ResolveTier("banana") == null, "unknown kind");
+
+        var both = new[] { "Bundle of Deadly Prismatic Arrowheads", "Bundle of Greater Prismatic Arrowheads", "Bundle of Arrowshafts" };
+        Check.Eq(AmmoRecipes.BestCraftable(both, WeaponCategory.Bow, 470, out var hard)?.OutputName, "Deadly Prismatic Arrow", "highest: Deadly");
+        Check.True(hard == null, "nothing skipped");
+        Check.Eq(AmmoRecipes.BestCraftable(both, WeaponCategory.Bow, 450, out hard)?.OutputName, "Greater Prismatic Arrow", "Fletching 450: Greater");
+        Check.Eq(hard?.OutputName, "Deadly Prismatic Arrow", "Deadly was skipped for skill");
+        Check.Eq(AmmoRecipes.BestCraftable(both, WeaponCategory.Bow, 500, out _, "Greater Prismatic")?.OutputName, "Greater Prismatic Arrow", "pinned Greater");
+        Check.True(AmmoRecipes.BestCraftable(both, WeaponCategory.Bow, 450, out hard, "Deadly Prismatic") == null, "pinned Deadly, too hard: nothing");
+        Check.Eq(hard?.OutputName, "Deadly Prismatic Arrow", "and it says which");
+        Check.True(AmmoRecipes.BestCraftable(new[] { "Bundle of Greater Prismatic Arrowheads", "Bundle of Arrowshafts" },
+                       WeaponCategory.Bow, 500, out hard, "Deadly Prismatic") == null && hard == null, "pinned Deadly, only Greater carried: nothing");
+        Check.Eq(AmmoRecipes.BestCraftable(both, WeaponCategory.Bow, 470, out _, AmmoRecipes.HighestAvailable)?.OutputName, "Deadly Prismatic Arrow", "the setting's word for no pin");
+    }
+
+    private static MissileCraftingManager KindRig(int fletching, string tier, bool arrowsCarried = false) =>
+        WalkRig(tracker: false, fletching: fletching, tier: tier, arrange: () =>
+        {
+            InHand(Bow, MissileSlot);
+            FakeHost.Names.Remove(Crossbow); FakeHost.Names.Remove(Quarrels);
+            if (!arrowsCarried) FakeHost.Names.Remove(Arrows);
+            else { FakeHost.Names[Arrows] = "Greater Arrow"; FakeHost.Containers[Arrows] = Player; }
+            FakeHost.Names[GreaterHeads] = "Bundle of Greater Prismatic Arrowheads";
+            FakeHost.Ints[(GreaterHeads, 12)] = 10;
+            FakeHost.Containers[GreaterHeads] = Player;
+        });
+
+    private static void KindSteps(MissileCraftingManager cm)
+    {
+        for (int i = 0; i < 3 && FakeHost.UsesOn.Count == 0; i++) WalkStep(cm);
+    }
+
+    private static void AmmoKindHighest()
+    {
+        var cm = KindRig(470, "");
+        KindSteps(cm);
+        Check.True(FakeHost.Chat.Any(c => c.Contains("Crafting Deadly Prismatic Arrow x2")), "Deadly made: " + string.Join(" | ", FakeHost.Chat));
+        Check.Eq(FakeHost.UsesOn.FirstOrDefault(), (WalkHeads, WalkShafts), "the Deadly heads are used");
+        Check.False(FakeHost.Chat.Any(c => c.Contains("90% line")), "nothing skipped");
+    }
+
+    private static void AmmoKindPinned()
+    {
+        var cm = KindRig(500, "Greater Prismatic");
+        KindSteps(cm);
+        Check.True(FakeHost.Chat.Any(c => c.Contains("Crafting Greater Prismatic Arrow x2")), "Greater made: " + string.Join(" | ", FakeHost.Chat));
+        Check.Eq(FakeHost.UsesOn.FirstOrDefault(), (GreaterHeads, WalkShafts), "the Greater heads are used");
+    }
+
+    private static void AmmoKindSkippedForSkill()
+    {
+        var cm = KindRig(450, "");
+        KindSteps(cm);
+        Check.Eq(FakeHost.UsesOn.FirstOrDefault(), (GreaterHeads, WalkShafts), "Greater made at Fletching 450");
+        Check.True(FakeHost.Chat.Any(c => c.Contains("Deadly Prismatic Arrow is about") && c.Contains("under the 90% line: making Greater Prismatic Arrow instead")),
+                   "chat says Deadly was passed over: " + string.Join(" | ", FakeHost.Chat));
+        // The in-game self test's crafting patterns still see the craft.
+        Check.True(FakeHost.Chat.Any(c => System.Text.RegularExpressions.Regex.IsMatch(c, @"^\[RynthAi Craft\] Crafting ")), "RynthSelfTest.af's ChatMatch");
+    }
+
+    private static void AmmoKindPinnedTooHard()
+    {
+        var cm = KindRig(450, "Deadly Prismatic", arrowsCarried: true);
+        for (int i = 0; i < 4; i++) WalkStep(cm);
+        Check.Eq(FakeHost.UsesOn.Count, 0, "no combine: Greater bundles left alone, Deadly too risky");
+        Check.False(FakeHost.Chat.Any(c => c.Contains("Crafting Greater")), "no Greater crafted");
     }
 
     /// <summary>In hand as the client shows it: the record names the player, no container, and the

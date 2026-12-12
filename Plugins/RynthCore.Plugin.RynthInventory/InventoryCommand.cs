@@ -27,7 +27,7 @@ internal readonly record struct InventoryCommand(InventoryVerb Verb, string Text
     }
 
     public const string Usage =
-        "/ginv (window), /ginv <text> (search), /ginv scan (rescan and save now), /ginv keep (record the open container as storage), /ginv reload, /ginv status";
+        "/ginv (window), /ginv <text> (search; ratings like cd3 or cdr 2 too), /ginv scan (rescan and save now), /ginv keep (record the open container as storage), /ginv reload, /ginv status";
 
     public const string NoWindows =
         "This RynthCore engine can't show plugin windows (it needs script windows, API v71, with ImGui on). Scanning and saving still work; /ginv status shows what was saved.";

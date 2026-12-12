@@ -133,9 +133,10 @@ namespace RynthDefective.Tests
                 Run("appraisal: a weapon's lines (skill, damage, speed, bonuses, slayer, wield, workmanship, set, ratings)", AppraiseWeapon);
                 Run("appraisal: armor's protections and coverage, mana, spellcraft, the flags", AppraiseArmorAndMana);
                 Run("appraisal: a caster's bonuses", AppraiseCaster);
-                Run("appraisal: a creature's bars and attributes, a player's lines", AppraiseCreatureAndPlayer);
+                Run("appraisal: a creature's bars and attributes, a player's lines and ratings (Vitality)", AppraiseCreatureAndPlayer);
                 Run("appraisal: retail words, activation skill, description, every property, copy", AppraiseWordsAndRaw);
                 Run("appraisal: /rdef appraisal parsing and the pin in the file", AppraiseCommand);
+                Run("appraisal: the trigger (middle click / none) and the Appraise hotkey's picks", AppraiseTrigger);
             }
             finally
             {

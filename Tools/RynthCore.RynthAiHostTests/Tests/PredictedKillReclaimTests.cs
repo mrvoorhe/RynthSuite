@@ -30,6 +30,7 @@ internal static class PredictedKillReclaimTests
         r.Add("predicted kill (R-20261127 8cb2): still alive when the swap's window ends -> back to it", AliveAtWindowEndTakesLockBack);
         r.Add("predicted kill (R-20261127 8cb2): it died after all -> the new target is kept", DiedKeepsNewTarget);
         r.Add("predicted kill (R-20261127 8cb2): alive only after 10 s -> the new target is kept", LateSurvivalKeepsNewTarget);
+        r.Add("predicted kill (R-20261211 c154): a heal hold with no target selection doesn't use up the reclaim window", HealHoldDoesNotUseUpWindow);
         r.Add("predicted kill (R-20261127 8cb2): the armed cast resisted calls the swap off; a same-named target's miss doesn't reclaim", ArmedResistAndSameName);
     }
 
@@ -157,10 +158,43 @@ internal static class PredictedKillReclaimTests
         uint tamed = r.Mob(Tamed, TamedWcid, 3.5f, 0.5f);
         r.Build(guardian);
         r.SwapAndLockNext();
-        r.Now = r.Now.AddMilliseconds(CombatManager.ReclaimWindowMs + 500);
+        // Combat ticks on (selection runs) while the Guardian is out of Monster Range: it can't be
+        // taken back then. When it comes back in range 10 s later, the window is over.
+        FakeHost.Positions[guardian] = (Lb | 0x1E, 96f, 96f + 30f, 0f);
+        for (int i = 0; i < 21; i++)
+        {
+            r.Now = r.Now.AddMilliseconds(500);
+            r.Tick();
+        }
+        Check.Eq(r.Target, Id(tamed), "out of range: the Tamed Armoredillo stays the target");
+        FakeHost.Positions[guardian] = (Lb | 0x1E, 96f, 96f + 3f, 0f);
+        r.Now = r.Now.AddMilliseconds(500);
         r.Tick();
-        Check.Eq(r.Target, Id(tamed), "10 s on, the fight with the Tamed Armoredillo is kept (Target Lock on)");
+        Check.Eq(r.Target, Id(tamed), "10 s of fighting on, the fight with the Tamed Armoredillo is kept (Target Lock on)");
         Check.Eq(r.LogCount("survived: back to it"), 0, "no switch");
+    }
+
+    // R-20261211-144156-c154: the survivor was known alive 2 s after the swap, then a heal hold kept
+    // combat off the tick for 22 s; the reclaim window ran out unseen and the guard left at 9% waited
+    // 37 s. Time with no target selection doesn't count for the window.
+    private static void HealHoldDoesNotUseUpWindow()
+    {
+        var r = new Rig();
+        uint guardian = r.Mob(Guardian, GuardianWcid, 3);
+        uint tamed = r.Mob(Tamed, TamedWcid, 3.5f, 0.5f);
+        r.Build(guardian);
+        r.SwapAndLockNext();
+        Check.Eq(r.Target, Id(tamed), "the swap locks the Tamed Armoredillo");
+
+        r.Now = r.Now.AddMilliseconds(500);
+        r.Tick();
+        r.Now = r.Now.AddMilliseconds(500);
+        r.C.HandleChatForDamage("Guardian Armoredillo resists your spell", 7);   // alive, known at 1 s
+        // A heal hold takes the tick before combat selects again: 22 s with no selection.
+        r.Now = r.Now.AddSeconds(22);
+        r.Tick();
+        Check.Eq(r.Target, Id(guardian), "combat back after the heal hold: the Guardian takes the lock back");
+        Check.Eq(r.LogCount("survived: back to it"), 1, "the switch says why");
     }
 
     private static void ArmedResistAndSameName()

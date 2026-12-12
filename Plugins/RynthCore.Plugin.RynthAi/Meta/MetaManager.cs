@@ -556,6 +556,8 @@ internal sealed partial class MetaManager
                 RebuildStateIndex();
 
             _stateIndex.TryGetValue(_settings.CurrentState ?? "", out var bucket);
+            // A condition expression can set a setting too: it is the meta's (SettingChangeLog).
+            using var evalScope = LegacyUi.SettingChangeLog.MetaScope(_describeEvalRule ??= () => _evalRule == null ? "meta" : DescribeMetaForLog(_evalRule));
             foreach (var rule in bucket ?? _emptyRules)
             {
             if (rule.HasFired) continue;
@@ -997,13 +999,24 @@ internal sealed partial class MetaManager
     // an expression action) is running. The plugin's MetaCommandActive reads it, so a command is
     // known to come from a running meta whichever way it reaches the plugin.
     private int _actionDepth;
+    private Func<string>? _describeEvalRule;
     internal bool IsExecutingAction => _actionDepth > 0;
+
+    /// <summary>The loaded meta, its state and the rule, in a few words, for the setting-change log.</summary>
+    private string DescribeMetaForLog(MetaRule rule)
+    {
+        string name = string.IsNullOrEmpty(_settings.CurrentMetaPath) ? "unsaved meta" : Path.GetFileNameWithoutExtension(_settings.CurrentMetaPath);
+        string act; try { act = DescribeAction(rule); } catch { act = "?"; }
+        return $"meta '{name}', state '{_settings.CurrentState}', rule: {act}";
+    }
 
     private void ExecuteAction(MetaRule rule)
     {
         _actionDepth++;
         // A macro stop or start an action makes names the meta (LegacyUiSettings.MacroSource).
         using var source = _settings.MacroSource($"the meta (state '{_settings.CurrentState}')");
+        // Setting changes made by this action are the meta's (SettingChangeLog: Peace Mode When Idle, R-20261212-213054-ffcc).
+        using var settingScope = LegacyUi.SettingChangeLog.MetaScope(() => DescribeMetaForLog(rule));
         try { ExecuteActionCore(rule); }
         finally { _actionDepth--; }
     }
@@ -1161,7 +1174,7 @@ internal sealed partial class MetaManager
                         _settings.ActiveNavIndex   = StartIndexForRoute(newRoute);
                         _settings.EnableNavigation = true;
                         RynthLog.Write(LogCat.Meta, $"[Meta] EmbedNav: loaded '{routeName}' ({newRoute.Points.Count} pts, was {priorPoints})");
-                        _host.WriteToChat($"[RynthAi Meta] Route \u2192 {routeName} ({newRoute.Points.Count} pts)", 1);
+                        RoutineChat.Write(_host, _settings.ChatStatus, $"[RynthAi Meta] Route \u2192 {routeName} ({newRoute.Points.Count} pts)");
                         break;
                     }
 
@@ -1176,7 +1189,7 @@ internal sealed partial class MetaManager
                         _settings.ActiveNavIndex   = StartIndexForRoute(newRoute);
                         _settings.EnableNavigation = true;
                         RynthLog.Write(LogCat.Meta, $"[Meta] EmbedNav: loaded file '{routeName}' ({newRoute.Points.Count} pts, was {priorPoints})");
-                        _host.WriteToChat($"[RynthAi Meta] Route \u2192 {routeName} ({newRoute.Points.Count} pts)", 1);
+                        RoutineChat.Write(_host, _settings.ChatStatus, $"[RynthAi Meta] Route \u2192 {routeName} ({newRoute.Points.Count} pts)");
                     }
                     else
                     {
@@ -1950,6 +1963,8 @@ internal sealed partial class MetaManager
     {
         // Translate VTank bool strings to numeric
         string value = NormalizeVtValue(vtValue);
+        VtOptionMap.TryGetValue(vtName, out string? watchedName);
+        SettingChangeLog.NoteOption(vtName, watchedName, $"/vt opt set {vtName} {vtValue}");
 
         // Options whose value means something else in RynthAi (a scale, an offset, a mode).
         if (TrySetSpecialVtOption(vtName, value)) return true;

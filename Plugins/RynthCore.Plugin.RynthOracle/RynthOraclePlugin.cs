@@ -275,6 +275,7 @@ public sealed class RynthOraclePlugin : RynthPluginBase
         _ui.SubmitEmpty(Host);
         _c.Updater.Shutdown();
         _c.Wiki.Shutdown();
+        _mainView?.AskShutdown();
         _c.Settings.Save();
     }
 
@@ -649,6 +650,9 @@ public sealed class RynthOraclePlugin : RynthPluginBase
             }
             if (_main != null) _main.NeedsPass = true;
         }
+
+        // The Ask tab's notes, indexed off this thread: a finished build (and the answer waiting for it) redraws.
+        if (_mainView != null && _mainView.AskTick() && _main != null) _main.NeedsPass = true;
 
         // A finished read of the AC Community Wiki (the feed is off by default; nothing reads it then).
         if (_c.Wiki.TakeResult())

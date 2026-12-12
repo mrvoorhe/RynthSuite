@@ -23,6 +23,9 @@ public partial class CombatManager
         {
             if (wo.Id == playerId || (int)wo.ObjectClass != (int)AcObjectClass.Monster) continue;
             if (IsSpellProjectileName(wo.Name)) continue;
+            // A player or a player's pet the cache files as a monster is never hunted (a 2026-12-05
+            // Discord report, a PvP server): the scan never fights one, so the hunt mustn't walk to it.
+            if (IsPlayerOrPet != null && IsPlayerOrPet(wo.Id)) continue;
             double dist = _worldFilter.DistanceFrom(meCell, meX, meY, meZ, wo.Id, out bool hasPos, out _, out _);
             if (!hasPos || dist > maxYd) continue;
             bool isForced = wo.Id != 0 && wo.Id == forced;

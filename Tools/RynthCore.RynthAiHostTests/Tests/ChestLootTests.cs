@@ -62,6 +62,9 @@ internal static class ChestLootTests
         r.Add("chest loot: an item the server would refuse for burden (past 300%) is left unsent, with a chat line; one that fits still goes", OverBurdenLeft);
         r.Add("chest loot (2026-11-28): a matched item the client no longer has (the cache still lists it in the chest) is skipped, not sent, not counted as wanted; the rest still goes", GoneFromClientSkipped);
         r.Add("chest loot (2026-11-28): a non-stack item that vanishes from the client after its send without showing in a pack is 'not looted', never 'merged into a stack'", VanishedNonStackNotLooted);
+        r.Add("chest loot (R-20261212-181747-29b0): a chest with ghosts of an earlier fill is not judged on the cache: it waits for the new item, sets the ghosts aside, takes only the new one", GhostsWaitForNewItems);
+        r.Add("chest loot (R-20261212-181747-29b0): a chest with nothing new in it (it did not regenerate) is judged on what it holds, after the wait", NoNewItemsJudgesWhatIsThere);
+        r.Add("chest loot (R-20261212-181747-29b0): the ghost filter and the pickup refusal verdict, as decisions", GhostDecisions);
         r.Add("loot burden: ACE's carrying capacity and 300% limit", OverBurdenMath);
     }
 
@@ -289,6 +292,103 @@ internal static class ChestLootTests
         Check.Eq(bot.Get<int>("_chestKeyTallyWanted"), 1, "the chest looter's tally: one wanted (the gone gem is not)");
         Check.Eq(bot.Get<int>("_chestKeyTallyTaken"), 1, "and one taken");
         Check.Eq(FakeHost.Closes.Count, 1, "the chest is finished and closed");
+    }
+
+    // R-20261212-181747-29b0, R-20261212-180805-18f8: the chest regenerates on close; its old items stay in
+    // the client as ghosts, and the real new ones arrive about half a second after the open. The old fast
+    // path judged the ghosts at once, found them unwanted, closed the chest and lost the new item.
+    private static void GhostsWaitForNewItems()
+    {
+        BaseWorld();
+        AddItem(Gem2, "Fire Opal", ItemTypeGem, Chest);   // the ghost: wanted by the profile, still listed
+        var host = FakeHost.Create(Player);
+        var bot = new Bot(host);
+        bot.Create(Chest, Gem2, Spoon);
+        // The chest was looted before: both ids were seen in it.
+        bot.Get<ChestContentsGate>("_chestGate").Note(unchecked((int)Chest), new[] { unchecked((int)Gem2), unchecked((int)Spoon) });
+
+        bot.ServerOpens(Chest);
+        bot.TickFor(200);
+        Check.False(bot.Moved(Gem2), "the ghost is not picked while the open's items are still to come");
+        Check.False(FakeHost.Logs.Any(l => l.Contains("cache pre-populated")), "a chest never takes the corpse fast path");
+        Check.Eq(FakeHost.Closes.Count, 0, "and the chest is not closed on the ghosts");
+
+        // The open's real item arrives.
+        AddItem(Gem, "Black Opal", ItemTypeGem, Chest);
+        bot.Create(Gem);
+        LootGemAndFinish(bot, Gem);
+        Check.False(bot.Moved(Gem2), $"the ghost stays unsent (moves: {Moves()})");
+        Check.True(FakeHost.Logs.Any(l => l.Contains("ghosts of an earlier fill")), "the ghosts are named in the loot line");
+        Check.Eq(bot.Get<int>("_chestKeyTallyWanted"), 1, "the chest looter's tally: one wanted (the new gem), the ghost is not");
+        Check.Eq(bot.Get<int>("_chestKeyTallyTaken"), 1, "and one taken");
+    }
+
+    private static void NoNewItemsJudgesWhatIsThere()
+    {
+        BaseWorld();
+        var host = FakeHost.Create(Player);
+        var bot = new Bot(host);
+        bot.Create(Chest, Gem, Spoon);
+        bot.Get<ChestContentsGate>("_chestGate").Note(unchecked((int)Chest), new[] { unchecked((int)Gem), unchecked((int)Spoon) });
+        bot.ServerOpens(Chest);
+        bot.TickFor(300);
+        Check.False(bot.Moved(Gem), "held while a new item might still come");
+        LootGemAndFinish(bot, Gem);   // the wait ends (3 s): nothing is new, so the old items are the contents
+        Check.True(FakeHost.Logs.Any(l => l.Contains("none is new to it")), "the verdict is logged");
+    }
+
+    private static void GhostDecisions()
+    {
+        var g = new ChestContentsGate();
+        const int C = 1;
+        // First open: nothing seen. Nothing listed yet: wait. A first item: not until it holds still.
+        g.BeginOpen(C);
+        Check.True(g.Observe(C, new int[0], 0, 100, 50, 3000) == ChestContentsGate.Verdict.Wait, "empty and young: wait");
+        Check.True(g.Observe(C, new[] { 10 }, 0, 200, 50, 3000) == ChestContentsGate.Verdict.Wait, "a new item just came: wait for the rest");
+        Check.True(g.Observe(C, new[] { 10, 11 }, 0, 500, 50, 3000) == ChestContentsGate.Verdict.Wait, "another came: the quiet time starts over");
+        Check.True(g.Observe(C, new[] { 10, 11 }, 1, 1000, 50, 3000) == ChestContentsGate.Verdict.Wait, "an unreadable listed item holds it");
+        Check.True(g.Observe(C, new[] { 10, 11 }, 0, 1000, 50, 3000) == ChestContentsGate.Verdict.Ready, "held still 400 ms+: ready");
+        Check.False(g.GhostsApply, "the first open has no ghosts");
+
+        // Second open: 10, 11 are what the chest held; the regeneration brings 20 (new ids).
+        g.BeginOpen(C);
+        var listed = new List<int> { 10, 11 };
+        Check.True(g.Observe(C, listed, 0, 300, 50, 3000) == ChestContentsGate.Verdict.Wait, "only old ids listed: wait (the old fast path judged these)");
+        Check.True(g.IsStale(C, 10), "held back meanwhile, so they cannot make the list look unfinished");
+        listed.Add(20);
+        Check.True(g.Observe(C, listed, 0, 600, 50, 3000) == ChestContentsGate.Verdict.Wait, "the new id just came");
+        Check.True(g.Observe(C, listed, 0, 1100, 50, 3000) == ChestContentsGate.Verdict.Ready, "then still: ready");
+        Check.True(g.GhostsApply && g.GhostCount == 2, "the two old ids are ghosts");
+        Check.True(g.IsStale(C, 10) && g.IsStale(C, 11) && !g.IsStale(C, 20), "the new id is judged, the old ones are not");
+        Check.Eq(string.Join(",", g.StaleIds(C).OrderBy(x => x)), "10,11", "the ids to set aside");
+
+        // Third open: 20 is a ghost too; nothing new ever comes (the chest did not regenerate).
+        g.BeginOpen(C);
+        Check.True(g.Observe(C, new[] { 10, 11, 20 }, 0, 2000, 50, 3000) == ChestContentsGate.Verdict.Wait, "waits for something new");
+        Check.True(g.Observe(C, new[] { 10, 11, 20 }, 0, 3000, 50, 3000) == ChestContentsGate.Verdict.Ready, "the wait ends");
+        Check.False(g.GhostsApply, "nothing new: the old items are the contents");
+        Check.False(g.IsStale(C, 20), "judged as they are");
+
+        // An item the server refused as not there is out for good, in any open.
+        g.MarkGone(C, 20);
+        Check.True(g.IsStale(C, 20), "gone");
+        g.BeginOpen(C);
+        Check.True(g.IsStale(C, 20), "still gone on the next open");
+
+        // The refusal verdict.
+        long min = RynthAiPlugin.PickupAnswerMinMs;
+        int n;
+        Check.True(PickupRefusalVerdict.Classify(0, 60, min, false, false, false, 0, out n) == PickupRefusalVerdict.Kind.Busy && n == 1, "the first quick no-code refusal: busy (one free resend)");
+        Check.True(PickupRefusalVerdict.Classify(0, 60, min, false, false, false, 1, out n) == PickupRefusalVerdict.Kind.Gone && n == 2, "the same again: the server refuses the item");
+        Check.True(PickupRefusalVerdict.Classify(0, 60, min, false, true, false, 5, out n) == PickupRefusalVerdict.Kind.Busy, "0x1D beside it: busy, however often");
+        Check.True(PickupRefusalVerdict.Classify(0x1D, 900, min, true, false, false, 5, out n) == PickupRefusalVerdict.Kind.Busy, "0x1D itself: busy even late");
+        Check.True(PickupRefusalVerdict.Classify(0, 1200, min, false, false, false, 1, out n) == PickupRefusalVerdict.Kind.AfterPickup, "after the pickup ran: the pack's answer");
+        Check.True(PickupRefusalVerdict.Classify(0x55, 60, min, false, false, false, 3, out n) == PickupRefusalVerdict.Kind.Busy, "a quick refusal with a code: as before");
+        Check.True(PickupRefusalVerdict.Classify(0, 60, min, false, false, true, 3, out n) == PickupRefusalVerdict.Kind.Quest, "a quest refusal is a quest refusal");
+        Check.True(PickupRefusalVerdict.ReasonFromText("Source item not found!")!.Contains("not there"), "the server's words are named");
+        Check.True(PickupRefusalVerdict.ReasonFromText("You are too encumbered to carry that!")!.Contains("encumbered"), "encumbered");
+        Check.True(PickupRefusalVerdict.ReasonFromText("You cannot pick up more than 5 of those") != null, "carry limit");
+        Check.True(PickupRefusalVerdict.ReasonFromText("You hit the Drudge") == null, "anything else is not a pickup refusal");
     }
 
     // 2026-11-28: a Legendary Chest's 'Helmet' the client was letting go of was picked up and the

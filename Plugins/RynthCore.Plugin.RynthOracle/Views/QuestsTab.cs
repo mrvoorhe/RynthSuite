@@ -398,6 +398,24 @@ internal sealed partial class OracleView
         }
     }
 
+    /// <summary>
+    /// Shows the Quests tab with a quest opened below the list and its name in Search (the Ask tab's answers).
+    /// False when the list has no such flag.
+    /// </summary>
+    internal bool ShowQuestFlag(string flag, string name)
+    {
+        if (!_c.Catalog.TryGet(flag, out Quest q)) return false;
+        _questSearch = name.Length > 0 ? name : flag;
+        _questPage = 0;
+        _selKey = "";
+        _questStopIdx = 0;
+        _questNavStatus = "";
+        _selKind = QuestKind.Quest;
+        OpenQuest(q);
+        Tab = TabQuests;
+        return true;
+    }
+
     /// <summary>Opens a quest below the list with its reward editor.</summary>
     private void OpenQuest(Quest q)
     {

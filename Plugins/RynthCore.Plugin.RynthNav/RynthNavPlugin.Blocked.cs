@@ -75,11 +75,7 @@ public sealed partial class RynthNavPlugin
     private bool WalkableStraight(double ax, double ay, double bx, double by)
     {
         if (_query == null) return false;
-        for (int i = 0; i < _avoid.Count; i++)
-        {
-            PortalAvoid.Spot s = _avoid.Spots[i];
-            if (PortalAvoid.SegmentDistance(s.X, s.Y, ax, ay, bx, by) < s.R + PortalAvoid.SteerMargin) return false;
-        }
+        if (_avoid.Crosses(ax, ay, bx, by)) return false;
         // The default filter: the circles were checked above (the avoid filter drops every big
         // polygon that merely reaches into one, which would read as a wall far from the line).
         var filter = new DtQueryDefaultFilter();

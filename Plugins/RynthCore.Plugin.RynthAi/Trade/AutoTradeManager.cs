@@ -531,7 +531,7 @@ internal sealed class AutoTradeManager
             _sessionItems.Add(unchecked((uint)wo.Id));
         }
 
-        Tool($"trading with {_traderName} using {Path.GetFileName(profilePath)} ({_profile.Rules.Count} rules){(_settings.AutoTradeTestMode ? " [test mode]" : string.Empty)}");
+        Step($"trading with {_traderName} using {Path.GetFileName(profilePath)} ({_profile.Rules.Count} rules){(_settings.AutoTradeTestMode ? " [test mode]" : string.Empty)}");
         BuildIdQueue();
         _phase = Phase.Identifying;
     }
@@ -586,7 +586,7 @@ internal sealed class AutoTradeManager
             _idQueue.Add(id);
         }
         if (_idQueue.Count > 0)
-            Tool($"identifying {_idQueue.Count} item(s)...");
+            Step($"identifying {_idQueue.Count} item(s)...");
     }
 
     private void TickIdentify(long now)
@@ -744,7 +744,7 @@ internal sealed class AutoTradeManager
         _pending.Add(itemId);
         _pendingNames[itemId] = name;
         _bailAt = Now();
-        Tool($"adding {name} ({ruleName})");
+        Step($"adding {name} ({ruleName})");
     }
 
     // ── Split (UB TrySplitItem) ──
@@ -1191,6 +1191,8 @@ internal sealed class AutoTradeManager
 
     private void Chat(string msg) => _host.WriteToChat($"[RynthAi] {msg}", 1);
     private void Tool(string msg) => _host.WriteToChat($"[RynthAi] AutoTrade: {msg}", 1);
+    /// <summary>A routine step (Chat Messages > Show Progress Notes; off: log and metas).</summary>
+    private void Step(string msg) => RoutineChat.Write(_host, _settings.ChatStatus, $"[RynthAi] AutoTrade: {msg}", 1);
     private void Error(string msg) => _host.WriteToChat($"[RynthAi] AutoTrade: {msg}", 2);
 
     /// <summary>

@@ -150,6 +150,12 @@ public sealed class LegacyUiSettings
     public int OutdoorHuntPick = 0;
     /// <summary>With nothing in range, walk round the parts of Hunt Radius not looked at lately (2026-12-01; on by default).</summary>
     public bool OutdoorHuntRoam = true;
+    /// <summary>
+    /// Monster location tracker (2026-12-11, CreatureData\MobLocationStore): note where each monster is
+    /// first seen, per server, for the World Map's Mobs layer, the Atlas's Mob places and /ra mobwhere.
+    /// Off by default. Settings > Navigation > Monster Locations; /ra mobwhere track on|off.
+    /// </summary>
+    public bool TrackMobLocations = false;
     // On: macro start, loading a Circular or Linear route, and nav taking over again after a
     // pause that moved the character (combat, looting, buffing, doors) all head for the closest
     // waypoint on the route. Off: a pause carries on to the waypoint it was heading for, a macro
@@ -185,7 +191,8 @@ public sealed class LegacyUiSettings
     public bool ShowSpellsWindow;
 
     public bool EnableAutostack = true;
-    public bool EnableAutocram = true;
+    /// <summary>Off for a character with no saved choice: with RynthSort's auto-sort off, Auto Cram moving loose items into side packs looked like auto-sort still running. A saved profile keeps its own choice.</summary>
+    public bool EnableAutocram = false;
     // VTank's ReadUnknownScrolls (default on): loot scrolls of spells the character doesn't
     // know and can learn (school trained or specialized, ACE's skill rule), then read them
     // at a safe moment; scrolls already in the pack too. Needs looting on for corpses.
@@ -222,6 +229,9 @@ public sealed class LegacyUiSettings
     public RynthCore.Plugin.RynthAi.ItemInfo.MagItemInfoSettings ItemInfoSettings = new();
 
     public bool EnableMissileCrafting = true;
+    /// <summary>Which kind of ammo missile crafting makes: "" (Highest available, the default) or one kind from
+    /// AmmoRecipes.Tiers ("Deadly Prismatic"), so other bundles in the pack are left alone (a 2026-12-11 Discord report).</summary>
+    public string MissileCraftTier = "";
     public int MissileCraftAmmoThreshold = 1000;
     // Make ammo when low (a players' request, 2026-11-23; default off): with the macro on and nothing
     // around, when fewer than MakeAmmoBelow arrows, quarrels or darts for the launcher in hand are
@@ -536,6 +546,18 @@ public sealed class LegacyUiSettings
     public bool ShowEditor;
     public double CorpseApproachRangeMax = 10.0;
     public double CorpseApproachRangeMin = 2.0;
+    /// <summary>
+    /// Walk to Corpse Min before opening (2026-12-11, problem report R-20261207-144507-c27d: a small
+    /// character stopped too far from the corpse). Off (the default): the corpse is used from where the
+    /// character stands and the server walks it there, as a double-click does. On: RynthAi runs the
+    /// character to within Corpse Min itself and opens the corpse from there; a walk that stops getting
+    /// closer hands the corpse back to the server's walk.
+    /// </summary>
+    public bool WalkToCorpseMin;
+    internal const string WalkToCorpseMinTip =
+        "Off: the corpse is opened from where you stand and the server walks you to it (as a double-click does).\n" +
+        "On: RynthAi runs you to within Corpse Min first, then opens it. For small characters the server's walk stops too far away.\n" +
+        "A walk that stops getting closer (a wall, a fence) leaves the corpse to the server's walk.";
 
     public bool BoostNavPriority;
     /// <summary>
@@ -594,6 +616,16 @@ public sealed class LegacyUiSettings
     /// same names as the Chat Messages switches (feature/chat-toggles).</summary>
     public bool ChatLootRule = true;
     public bool ChatLootPickups = true;
+    /// <summary>The chat pass (2026-12-11, Discord 2026-12-09/10: "shorten and minimize chat output"), the rest of
+    /// Settings > General > Chat Messages. A line that is off goes to the log and the meta engine (RoutineChat),
+    /// so a meta's chat rule on it keeps working. ChatLootDetails: why loot was or wasn't taken while botting
+    /// ("Loot rule: ...", "Nothing on <corpse> matches ...", Keep # and mana stone counts), on by default
+    /// (decided 2026-12-11; the "nothing to loot" line was asked for on 2026-10-31). ChatCasting: "Casting: <spell>" for buffs and debuffs and debuff recasts,
+    /// off by default (the game prints its own "You cast ..." line). ChatStatus: progress notes (an automatic
+    /// rebuff done, the buff profile in use, a meta's route change, a target lock ending), on by default.</summary>
+    public bool ChatLootDetails = true;
+    public bool ChatCasting = false;
+    public bool ChatStatus = true;
     public bool PeaceModeWhenIdle = true;
     /// <summary>After a heal, restam or remana spell with no monster to fight, put the last fight's
     /// weapons (main hand and off hand) back on instead of waiting for the next target.</summary>
@@ -712,6 +744,29 @@ public sealed class LegacyUiSettings
         else next.Add(buffBaseName);
         _disabledBuffs = next;
     }
+    /// <summary>
+    /// Extra Buff Spells (2026-12-12, the Classic look's Buffs tab): spells buffing casts on top of
+    /// the list in use (the built-in list or the chosen buff profile), each as the best level of its
+    /// family the character knows (BuffManager.ExtraBuffs.cs). Spell ids from the spell table; one
+    /// already in the list, or a heal or dispel, is left out. Replaced, not edited in place.
+    /// </summary>
+    public List<int> ExtraBuffSpellIds
+    {
+        get => _extraBuffSpellIds;
+        set => _extraBuffSpellIds = value ?? new List<int>();
+    }
+    private List<int> _extraBuffSpellIds = new();
+    /// <summary>
+    /// Blacklisted Buff Families (2026-12-12, the Classic look's Buffs tab): spell families (ACE
+    /// SpellCategory) buffing never casts or waits on, whatever the built-in list, the buff profile
+    /// or Extra Buff Spells name. Empty = none. Replaced, not edited in place.
+    /// </summary>
+    public List<int> BlacklistedBuffFamilies
+    {
+        get => _blacklistedBuffFamilies;
+        set => _blacklistedBuffFamilies = value ?? new List<int>();
+    }
+    private List<int> _blacklistedBuffFamilies = new();
     /// <summary>
     /// Cast the armor spells (Impenetrability and the Banes still ticked above) on the shield
     /// listed in the Items list too, after the armor, on the armor's timers (BuffManager.Shield.cs).
@@ -1068,6 +1123,10 @@ public sealed class LegacyUiSettings
     // ── Trade Shop (a player-run shop from tells; /ra tradeshop, the Trade Shop window) ────────
     /// <summary>The shop's settings and catalog (Trade/TradeShopSettings.cs). Its on/off is never saved: off at every login.</summary>
     public Trade.TradeShopSettings TradeShop { get; set; } = new();
+
+    // ── Buff bot (players tell a keyword and get buffed; RynthAiPlugin.BuffBot.cs) ─────────────
+    /// <summary>The buff bot's settings (BuffBot/BuffBotSettings.cs). Off by default.</summary>
+    public BuffBot.BuffBotSettings BuffBot { get; set; } = new();
 
     public List<MonsterRule> MonsterRules { get; set; } = new();
     public List<ItemRule> ItemRules { get; set; } = new();
@@ -1621,12 +1680,17 @@ public sealed class SettingsBridgePayload
     public float? OutdoorHuntRange { get; set; }
     public float? OutdoorHuntRadius { get; set; }
     public int? OutdoorHuntPick { get; set; }   // 0 Nearest, 1 Biggest pack, 2 Most XP (2026-11-08)
+    // Monster location tracker (2026-12-11). Nullable: an engine that predates it doesn't send it.
+    public bool? TrackMobLocations { get; set; }
     // Loot by name. Nullable: an engine that predates them doesn't send them.
     public string? LootByNames { get; set; }
     public float? LootByNameRadius { get; set; }
     // Loot chat lines: absent (an older engine) = unchanged.
     public bool? ChatLootRule { get; set; }
     public bool? ChatLootPickups { get; set; }
+    public bool? ChatLootDetails { get; set; }
+    public bool? ChatCasting { get; set; }
+    public bool? ChatStatus { get; set; }
     // Absent from an older engine's payload: must not read as off.
     public bool YieldToVTank { get; set; } = true;
     public bool EnableRaycasting { get; set; } = true;   // on unless the player turns it off (2026-11-05)
@@ -1760,6 +1824,7 @@ public sealed class SettingsBridgePayload
     public int ApproachRange { get; set; }
     public double CorpseApproachRangeMax { get; set; }
     public double CorpseApproachRangeMin { get; set; }
+    public bool? WalkToCorpseMin { get; set; }              // Walk to Corpse Min before opening; absent (an engine without the row) = unchanged
 
     // Navigation
     public bool BoostNavPriority { get; set; }
@@ -1823,6 +1888,10 @@ public sealed class SettingsBridgePayload
     // them). Null (absent) leaves them alone, as DisabledBuffs.
     public List<string>? BlockedBuffItems { get; set; }
     public List<CustomBuffItem>? CustomBuffItems { get; set; }
+    // Extra Buff Spells and Blacklisted Buff Families (2026-12-12, the Classic Buffs tab). Null
+    // (absent: an engine that predates them) leaves them alone, as DisabledBuffs.
+    public List<int>? ExtraBuffSpellIds { get; set; }
+    public List<int>? BlacklistedBuffFamilies { get; set; }
     public int BuffMinSkillLevelTier1 { get; set; }
     public int BuffMinSkillLevelTier2 { get; set; }
     public int BuffMinSkillLevelTier3 { get; set; }

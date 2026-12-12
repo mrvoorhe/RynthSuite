@@ -33,6 +33,8 @@ internal sealed class BarSettingsView
     public Action AddBar = () => { };
     /// <summary>Removes extra bar N and forgets its slots.</summary>
     public Action<int> RemoveBar = _ => { };
+    /// <summary>Whether this engine has the Appraise hotkey (API v101); without it the trigger stays Middle click.</summary>
+    public Func<bool> HasAppraiseKey = () => true;
 
     /// <summary>The extra bar whose Remove was pressed: it asks once more (0 = none).</summary>
     private int _confirmRemove;
@@ -67,12 +69,26 @@ internal sealed class BarSettingsView
                       + "/rdef qty, /rdef split, /rdef give and /rdef buy do the same with it off. Kept for this character.");
         }
         WindowBox(w, AppraisalTitle, "Appraisal", "set.win.appr",
-            "The appraisal of what YOU pick: middle-click something in the world (your selection doesn't change), or select it yourself. "
+            "The appraisal of what YOU pick: middle-click something in the world (your selection doesn't change), press your Appraise key on it, or select it yourself. "
             + "The bot's selections never change it (/rdef appraisal).");
         if (WindowShown(AppraisalTitle) != null)
         {
-            w.Checkbox("Appraisal: pinned (only a middle-click changes it)", "set.appr.pin", st.AppraisalPinned, v => { st.AppraisalPinned = v; Changed(); });
-            w.Tooltip("On: your own clicks and selection keys don't change the Appraisal window; only a middle-click does.\n"
+            if (HasAppraiseKey())
+            {
+                w.Combo("Appraisal trigger", "set.appr.trigger", (int)st.AppraisalTrigger, Appraisal.AppraisalPickRule.Names,
+                    i => { st.AppraisalTrigger = (Appraisal.AppraisalTrigger)i; Changed(); });
+                w.Tooltip("What appraises the object under the mouse.\nMiddle click (the default): a middle-click on something in the world or a pack.\n"
+                          + "None (a key only): middle-clicks are left alone, for a middle button you use for something else in the game "
+                          + "(autorun, say).\n" + Appraisal.AppraisalPickRule.HotkeyHint + " That key works with either.\n"
+                          + "Kept for this character (/rdef appraisal trigger middle | none).");
+                w.TextDisabled(Appraisal.AppraisalPickRule.HotkeyHint);
+            }
+            else
+            {
+                w.TextDisabled("Appraisal trigger: Middle click. Turning it off needs a newer RynthCore (the Appraise key, plugin API 101).");
+            }
+            w.Checkbox($"Appraisal: pinned (only {Appraisal.AppraisalPickRule.PinnedBy(st.AppraisalTrigger)} changes it)", "set.appr.pin", st.AppraisalPinned, v => { st.AppraisalPinned = v; Changed(); });
+            w.Tooltip($"On: your own clicks and selection keys don't change the Appraisal window; only {Appraisal.AppraisalPickRule.PinnedBy(st.AppraisalTrigger)} does.\n"
                       + "Off (the default): both do. The bot's selections never do. Kept for this character (/rdef appraisal pin | unpin).");
         }
 

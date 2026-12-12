@@ -199,6 +199,7 @@ internal sealed class CraftingTab
             else
                 SafeImGui.TextDisabled("None can be made now: " + look.PackWhy + ".");
         }
+        AmmoKindCombo(settings, cm);
 
         ImGui.Separator();
         bool on = settings.MakeAmmoWhenLow;
@@ -253,6 +254,37 @@ internal sealed class CraftingTab
         SafeImGui.TextDisabled("Make ammo when low: " + (AmmoStatus?.Invoke(settings) ?? ""));
         if (cm.LastTopOffSummary.Length > 0) SafeImGui.TextWrapped("Last top-off: " + cm.LastTopOffSummary.Replace("[RynthAi] Make ammo when low: ", ""));
         SafeImGui.TextDisabled("When the quiver runs dry, Enable Missile Crafting still makes ammo on its own, as before. Also /ra ammo.");
+    }
+
+    /// <summary>
+    /// Ammo to make: Highest available (the default: the best kind your bundles and Fletching make
+    /// reliably) or one kind, so other bundles in the pack are never used (a 2026-12-11 Discord report:
+    /// forgotten Greater Prismatic bundles were made into arrows). Used by every ammo craft.
+    /// </summary>
+    private void AmmoKindCombo(LegacyUiSettings settings, MissileCraftingManager cm)
+    {
+        string current = AmmoRecipes.ResolveTier(settings.MissileCraftTier) ?? string.Empty;
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextUnformatted("Ammo to make");
+        ImGui.SameLine();
+        ImGui.SetNextItemWidth(200);
+        if (ImGui.BeginCombo("##ammokind", current.Length == 0 ? AmmoRecipes.HighestAvailable : current + " only"))
+        {
+            if (ImGui.Selectable(AmmoRecipes.HighestAvailable, current.Length == 0)) PostAmmoKind(settings, cm, string.Empty);
+            foreach (string tier in AmmoRecipes.Tiers)
+                if (ImGui.Selectable(tier + " only##kind_" + tier, AmmoRecipes.SameTier(tier, current))) PostAmmoKind(settings, cm, tier);
+            ImGui.EndCombo();
+        }
+        if (ImGui.IsItemHovered())
+            SafeImGui.SetTooltip("Highest available: the best kind your bundles make reliably with your Fletching (Deadly before Greater).\n"
+                                 + "Pick one kind to make only that one: bundles of other kinds in your pack are never used.\n"
+                                 + "Also /ra ammo kind <kind|highest>.");
+    }
+
+    private void PostAmmoKind(LegacyUiSettings settings, MissileCraftingManager cm, string tier)
+    {
+        string value = tier;
+        _ctx.Post(() => { settings.MissileCraftTier = value; _ctx.SaveCombatSettings?.Invoke(); cm.LookTopOff(forceRefresh: false); });
     }
 
     /// <summary>BeginTabItem with flags and no close button (ImGui.NET only wraps flags with p_open).</summary>

@@ -96,6 +96,7 @@ public sealed partial class RynthAiPlugin
     /// <summary>Plugin tick: the window's clicks, the vitals and the fight while it shows, the look, the saves.</summary>
     private void TickDashboard()
     {
+        _dashboard?.CheckSettingChanges();   // what changed Peace Mode When Idle, logged (R-20261212-213054-ffcc)
         while (_dashActions.TryDequeue(out Action? act))
         {
             try { act(); }

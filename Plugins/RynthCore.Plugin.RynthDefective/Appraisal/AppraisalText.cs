@@ -217,6 +217,7 @@ internal static class AppraisalText
             who.Add(S(o, SFellowship, "") is { Length: > 0 } fel ? "Fellowship: " + fel : "");
             who.Add(I(o, INumDeaths, 0) is > 0 and var deaths ? "Deaths: " + deaths.ToString("N0", Inv) : "", AppraiseTone.Dim);
             who.Add(S(o, SDateOfBirth, "") is { Length: > 0 } dob ? "Born: " + dob : "", AppraiseTone.Dim);
+            who.Add(CharacterRatings(o), AppraiseTone.Good);
         }
         else
         {
@@ -475,11 +476,33 @@ internal static class AppraisalText
         if (s.Lines.Count > 0) doc.Sections.Add(s);
     }
 
+    /// <summary>
+    /// A character's rating totals, as the server puts them in an identify of a player (ACE's
+    /// AppraiseInfo.AddRatings: base + gear + augmentations + buffs), and Vitality, the worn gear's
+    /// max health (2026-12-11, a Discord question: "is there someplace that shows my vitality?").
+    /// Zeros are left out, as the server leaves them out.
+    /// </summary>
+    private static readonly (uint Key, string Label)[] CharacterRatingKeys =
+    {
+        (307, "Damage"), (308, "Damage Resist"), (313, "Crit"), (314, "Crit Damage"), (315, "Crit Resist"),
+        (316, "Crit Damage Resist"), (323, "Healing Boost"), (331, "Nether Resist"), (350, "DoT Resist"),
+        (351, "Life Resist"), (379, "Vitality"), (381, "PK Damage"), (382, "PK Damage Resist"),
+    };
+
+    /// <summary>"Ratings: Damage 41, Damage Resist 16, Vitality 23" for a character; "" with none.</summary>
+    internal static string CharacterRatings(AppraisalInput o)
+    {
+        var parts = new List<string>();
+        foreach (var (key, label) in CharacterRatingKeys)
+            if (I(o, key, 0) is not 0 and var r) parts.Add($"{label} {r.ToString(Inv)}");
+        return parts.Count > 0 ? "Ratings: " + string.Join(", ", parts) : "";
+    }
+
     private static readonly (uint Key, string Label)[] Ratings =
     {
         (370, "Damage"), (371, "Damage Resist"), (372, "Crit"), (373, "Crit Resist"), (374, "Crit Damage"),
         (375, "Crit Damage Resist"), (376, "Healing Boost"), (377, "Nether Resist"), (378, "Life Resist"),
-        (379, "Max Health"), (383, "PK Damage"), (384, "PK Damage Resist"), (388, "Overpower"), (389, "Overpower Resist"),
+        (379, "Vitality"), (383, "PK Damage"), (384, "PK Damage Resist"), (388, "Overpower"), (389, "Overpower Resist"),
     };
 
     // ── All properties ────────────────────────────────────────────────────────

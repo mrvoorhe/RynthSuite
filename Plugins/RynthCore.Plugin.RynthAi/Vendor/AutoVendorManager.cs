@@ -255,7 +255,7 @@ internal sealed class AutoVendorManager
         {
             _openVendorId = 0;
             _openVendorProfilePath = null;
-            Chat($"Vendor closed: {VendorName(vendorId)}");
+            Note($"Vendor closed: {VendorName(vendorId)}");
             _cart.ClearBuy();
             _cart.ClearSell();
         }
@@ -281,7 +281,7 @@ internal sealed class AutoVendorManager
         }
         else
         {
-            Chat($"Vendor open: {name}");
+            Note($"Vendor open: {name}");
         }
     }
 
@@ -600,7 +600,7 @@ internal sealed class AutoVendorManager
             _idQueue.Add(id);
         }
         if (_idQueue.Count > 0)
-            Tool($"identifying {_idQueue.Count} item(s)...");
+            Step($"identifying {_idQueue.Count} item(s)...");
     }
 
     private void TickIdentify(long now)
@@ -781,7 +781,7 @@ internal sealed class AutoVendorManager
             TradeFailed(isBuy: true, TradeMessage(), now);
             return;
         }
-        Tool(string.Format(CultureInfo.InvariantCulture, "buying {0} (~{1:n0} {2})", sb, plan.Total, v.UsesAltCurrency ? "currency" : "pyreals"));
+        Step(string.Format(CultureInfo.InvariantCulture, "buying {0} (~{1:n0} {2})", sb, plan.Total, v.UsesAltCurrency ? "currency" : "pyreals"));
         _requestId = id;
         _tradeIsBuy = true;
         _tradeSentAt = now;
@@ -804,7 +804,7 @@ internal sealed class AutoVendorManager
             TradeFailed(isBuy: false, TradeMessage(), now);
             return;
         }
-        Tool(string.Format(CultureInfo.InvariantCulture, "selling {0} item(s) (~{1:n0} pyreals)", ids.Count, plan.Total));
+        Step(string.Format(CultureInfo.InvariantCulture, "selling {0} item(s) (~{1:n0} pyreals)", ids.Count, plan.Total));
         _requestId = id;
         _tradeIsBuy = false;
         _tradeSentAt = now;
@@ -967,7 +967,7 @@ internal sealed class AutoVendorManager
             TradeFailed(isBuy: false, $"could not split {item.Name}", now);
             return;
         }
-        Tool($"splitting {amount} off {item.Name} ({why})");
+        Step($"splitting {amount} off {item.Name} ({why})");
         _bailAt = now;
         _phase = Phase.WaitSplit;
     }
@@ -1068,7 +1068,7 @@ internal sealed class AutoVendorManager
             TidyFailed($"could not merge {source.Name}");
             return;
         }
-        Tool($"merging {source.Name} stacks ({why})");
+        Step($"merging {source.Name} stacks ({why})");
         _splitDeadline = now + SplitWaitMs;
         _nextPollAt = now + PollMs;
         _bailAt = now;
@@ -2028,6 +2028,9 @@ internal sealed class AutoVendorManager
 
     private void Chat(string msg) => _host.WriteToChat($"[RynthAi] {msg}", 1);
     private void Tool(string msg) => _host.WriteToChat($"[RynthAi] AutoVendor: {msg}", 1);
+    /// <summary>Routine notes and steps (Chat Messages > Show Progress Notes; off: log and metas).</summary>
+    private void Note(string msg) => RoutineChat.Write(_host, _settings.ChatStatus, $"[RynthAi] {msg}", 1);
+    private void Step(string msg) => RoutineChat.Write(_host, _settings.ChatStatus, $"[RynthAi] AutoVendor: {msg}", 1);
     private void Error(string msg) => _host.WriteToChat($"[RynthAi] AutoVendor: {msg}", 2);
 
     /// <summary>The plugin's command replies (CommandReply.cs): a /ub vendor command answers by them.</summary>

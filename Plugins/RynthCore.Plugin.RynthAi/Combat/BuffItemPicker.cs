@@ -58,8 +58,20 @@ internal static class BuffItemRules
     public const int RetryAfterUseSec = 15;
     /// <summary>Uses in a row whose buff never showed before the item is rested.</summary>
     public const int UsesBeforeRest = 2;
-    /// <summary>How long an item whose buff didn't show is left alone.</summary>
+    /// <summary>How long an item whose buff didn't show is left alone (the first rest).</summary>
     public const int RestMinutes = 10;
+    /// <summary>Each rest in a row with no buff in between is twice the last, up to this
+    /// (R-20261206-122204-be37: a Benediction whose buff never showed was tried, and said so in
+    /// chat, every 10 minutes).</summary>
+    public const int MaxRestMinutes = 80;
+
+    /// <summary>The rest after <paramref name="restsInARow"/> rests (1 = the first) with no buff between.</summary>
+    public static int RestMinutesFor(int restsInARow)
+    {
+        int m = RestMinutes;
+        for (int i = 1; i < restsInARow && m < MaxRestMinutes; i++) m *= 2;
+        return Math.Min(m, MaxRestMinutes);
+    }
     public const int DefaultRepeatMinutes = 60;
     public const int MinRepeatMinutes = 1;
     public const int MaxRepeatMinutes = 7 * 24 * 60;
@@ -273,16 +285,27 @@ internal sealed class BuffItemPicker
         public DateTime UsedAt = DateTime.MinValue;
         public int UsesWithoutBuff;
         public DateTime RestUntil = DateTime.MinValue;
+        /// <summary>Rests in a row with no buff seen between them (each one longer, told in chat only the first time).</summary>
+        public int Rests;
     }
 
     private readonly Dictionary<string, State> _state = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<string> _notes = new();
+    private readonly List<string> _logNotes = new();
 
     /// <summary>Lines for the player (an item rested); taken by <see cref="TakeNotes"/>.</summary>
     public List<string> TakeNotes()
     {
         var n = new List<string>(_notes);
         _notes.Clear();
+        return n;
+    }
+
+    /// <summary>Lines for the log only (a later rest of an item the player was already told about).</summary>
+    public List<string> TakeLogNotes()
+    {
+        var n = new List<string>(_logNotes);
+        _logNotes.Clear();
         return n;
     }
 
@@ -312,11 +335,13 @@ internal sealed class BuffItemPicker
         foreach (var p in pack)
         {
             var e = BuffItemEntry.Find(entries, p.Name);
-            if (e == null || !e.Allowed) continue;
+            if (e == null) continue;
+            if (!e.Allowed) { _state.Remove(e.Name); continue; }   // blocked: allowing it again starts afresh
             var st = StateOf(e.Name);
             if (e.Spells.Length > 0 && AnyOn(e.Spells, active))
             {
                 st.UsesWithoutBuff = 0;
+                st.Rests = 0;
                 continue;
             }
             if (now < st.RestUntil) continue;
@@ -326,8 +351,14 @@ internal sealed class BuffItemPicker
                 if (st.UsesWithoutBuff >= BuffItemRules.UsesBeforeRest)
                 {
                     st.UsesWithoutBuff = 0;
-                    st.RestUntil = now.AddMinutes(BuffItemRules.RestMinutes);
-                    _notes.Add($"[RynthAi] Buff item: {e.Name} was used {BuffItemRules.UsesBeforeRest} times and its buff didn't show. Trying it again in {BuffItemRules.RestMinutes} minutes.");
+                    st.Rests++;
+                    int rest = BuffItemRules.RestMinutesFor(st.Rests);
+                    st.RestUntil = now.AddMinutes(rest);
+                    if (st.Rests == 1)
+                        _notes.Add($"[RynthAi] Buff item: {e.Name} was used {BuffItemRules.UsesBeforeRest} times and its buff didn't show. Trying it again in {rest} minutes " +
+                                   $"(longer each time it still doesn't show; untick it in the Buff Items list to stop).");
+                    else
+                        _logNotes.Add($"[RynthAi] Buff item: {e.Name}'s buff still didn't show ({st.Rests} rests in a row): next try in {rest} minutes.");
                     continue;
                 }
                 return new BuffItemChoice(p.Id, e, "its buff isn't on");

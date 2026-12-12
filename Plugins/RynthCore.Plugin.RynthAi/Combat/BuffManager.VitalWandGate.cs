@@ -221,7 +221,7 @@ public partial class BuffManager
                 && IsUseOnSelfKit(wo)) { kit = wo; break; }
         kit ??= BestPackHealingKit();
         if (kit == null || KitOutForGate(kit.Id)) return false;
-        uint missing = _vitals.MaxHealth > _vitals.CurrentHealth ? _vitals.MaxHealth - _vitals.CurrentHealth : 0;
+        uint missing = _vitals.EffectiveMaxHealth > _vitals.CurrentHealth ? _vitals.EffectiveMaxHealth - _vitals.CurrentHealth : 0;
         if (KitChanceOk(kit.Id, kit.Name ?? "", missing, _settings.PeaceModeForKits && !_vitalsNoPeaceSwitch,
                         _settings.KitMinSuccessPct, log: false))
             return false;

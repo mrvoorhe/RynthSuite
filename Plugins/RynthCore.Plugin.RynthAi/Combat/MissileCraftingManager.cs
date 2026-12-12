@@ -78,7 +78,7 @@ public class MissileCraftingManager
 
     /// <summary>The launcher in hand and its ammo: what a top-off would make and why not.</summary>
     internal sealed record AmmoLook(bool Launcher, WeaponCategory Category, int Carried, bool Wielded,
-                                    AmmoRecipe? Recipe, int Combines, string PackWhy)
+                                    AmmoRecipe? Recipe, int Combines, string PackWhy, string SkipNote = "")
     {
         public string CarriedText => AmmoText(Carried, Category);
     }
@@ -235,17 +235,20 @@ public class MissileCraftingManager
         if (fletching != null && fletching.Training < 2)
             return new AmmoLook(true, category, carried, wielded, null, 0, "Fletching is untrained");
         int skill = fletching?.Buffed ?? 250;
-        var best = AmmoRecipes.BestCraftable(inv.Select(i => i.Name), category, skill, out var tooHard);
+        var best = AmmoRecipes.BestCraftable(inv.Select(i => i.Name), category, skill, out var tooHard, Tier);
         if (best == null)
         {
             string why = tooHard != null
                 ? $"{tooHard.OutputName} is about {AmmoRecipes.SuccessChance(skill, tooHard.Difficulty):P0} with Fletching {skill}, under the 90% line (a failed combine destroys both bundles)"
-                : $"no heads and shafts for {AmmoNoun(category)} carried";
+                : PinnedTier
+                    ? $"no heads and shafts for {Tier} {AmmoNoun(category)} carried (Ammo to make is {Tier} only)"
+                    : $"no heads and shafts for {AmmoNoun(category)} carried";
             return new AmmoLook(true, category, carried, wielded, null, 0, why);
         }
         int pairs = PairsCarried(best, inv);
         return new AmmoLook(true, category, carried, wielded, best, pairs,
-                            pairs > 0 ? string.Empty : $"no bundles for {best.OutputName}");
+                            pairs > 0 ? string.Empty : $"no bundles for {best.OutputName}",
+                            tooHard != null ? SkippedForSkill(tooHard, best, skill) : string.Empty);
     }
 
     /// <summary>Loose ammo for the launcher: the stack in the quiver and every stack in the packs.</summary>
@@ -309,7 +312,8 @@ public class MissileCraftingManager
         _topOffWhy = string.Empty;
         _topOffEnded = ended;
         string line = $"[RynthAi] Make ammo when low: {look.CarriedText} carried ({why}); making {Combines(combines)} of "
-                      + $"{recipe.OutputName}, about {combines * yield}, toward {target}.";
+                      + $"{recipe.OutputName}, about {combines * yield}, toward {target}."
+                      + (look.SkipNote.Length > 0 ? " " + look.SkipNote + "." : "");
         SayLine(line);
         RynthLog.Write(LogCat.Crafting, "[Ammo] start: " + line);
         return string.Empty;
@@ -406,7 +410,8 @@ public class MissileCraftingManager
 
         if (made) _combinesCompleted++; else _topOffFailed++;
         if (_topOff) _phaseStart = RynthClock.Now;   // each combine of a top-off gets its own timeout
-        ChatLog(made ? $"Craft confirmed ({_combinesCompleted}/{_totalCombines})" : $"Combine failed ({_topOffFailed})");
+        if (made) ChatNote($"Craft confirmed ({_combinesCompleted}/{_totalCombines})");
+        else ChatLog($"Combine failed ({_topOffFailed})");
 
         if (_pendingBundlePairs.Count > 0)
         {
@@ -442,7 +447,7 @@ public class MissileCraftingManager
 
         _host.Log($"[RynthAi] MissileCraft: no {GetCategoryLabel(category)} wielded with launcher " +
                   $"0x{launcher!.Id:X8} '{launcher.Name}' (slot {launcher.WieldedLocation}); evaluating");
-        ChatLog($"No wielded {GetCategoryLabel(category)}s. Evaluating...");
+        ChatNote($"No wielded {GetCategoryLabel(category)}s. Evaluating...");
         SetState(CraftState.Evaluating);
     }
 
@@ -461,7 +466,10 @@ public class MissileCraftingManager
         AmmoRecipe? bestCraftable = null, tooHard = null;
         if ((fletching?.Training ?? 2) >= 2)
             bestCraftable = AmmoRecipes.BestCraftable(inv.Select(i => i.Name), category,
-                                                      fletching?.Buffed ?? 250, out tooHard);
+                                                      fletching?.Buffed ?? 250, out tooHard, Tier);
+        // A better kind in the pack was passed over for skill: say so, so it is never a surprise.
+        if (bestCraftable != null && tooHard != null)
+            ChatLog(SkippedForSkill(tooHard, bestCraftable, fletching?.Buffed ?? 250));
 
         int bestExistingPriority = 0;
         WorldObject? bestExistingAmmo = null;
@@ -478,7 +486,7 @@ public class MissileCraftingManager
             if (bestExistingAmmo != null && InFight())
             {
                 _host.Log($"[RynthAi] MissileCraft: a fight is on - wielding '{bestExistingAmmo.Name}' now instead of crafting {bestCraftable.OutputName}.");
-                ChatLog($"In a fight: wielding {bestExistingAmmo.Name} now instead of crafting {bestCraftable.OutputName}");
+                ChatNote($"In a fight: wielding {bestExistingAmmo.Name} now instead of crafting {bestCraftable.OutputName}");
             }
             else
             {
@@ -490,7 +498,7 @@ public class MissileCraftingManager
         if (bestExistingAmmo != null)
         {
             _equipTargetId = bestExistingAmmo.Id;
-            ChatLog($"Equipping {bestExistingAmmo.Name}");
+            ChatNote($"Equipping {bestExistingAmmo.Name}");
             SetState(CraftState.EquippingAmmo);
             return;
         }
@@ -511,9 +519,11 @@ public class MissileCraftingManager
         }
 
         if (fletching != null && fletching.Training < 2
-                 && AmmoRecipes.BestCraftable(inv.Select(i => i.Name), category, 0, out var carried) == null
+                 && AmmoRecipes.BestCraftable(inv.Select(i => i.Name), category, 0, out var carried, Tier) == null
                  && carried != null)
             Reset($"No ammo, and Fletching is untrained, so the bundles for {carried.OutputName} can't be combined");
+        else if (PinnedTier)
+            Reset($"No ammo and no bundles of {Tier} available (Ammo to make is {Tier} only)");
         else
             Reset("No ammo and no bundles available");
     }
@@ -554,7 +564,7 @@ public class MissileCraftingManager
         _headBundleId  = first[0];
         _shaftBundleId = first[1];
 
-        ChatLog($"Crafting {recipe.OutputName} x{_totalCombines}");
+        ChatNote($"Crafting {recipe.OutputName} x{_totalCombines}");
         StatusMessage = $"Crafting {recipe.OutputName}...";
         _lastApplyAttempt = DateTime.MinValue;
         SetState(CraftState.Combining);
@@ -596,7 +606,7 @@ public class MissileCraftingManager
         {
             string making = _currentRecipe?.OutputName ?? "ammo";
             _host.Log($"[RynthAi] MissileCraft: a fight is on - {making} stopped after {_combinesCompleted} combine(s); wielding the ammo carried.");
-            ChatLog($"In a fight: stopped crafting {making} after {_combinesCompleted} combine(s), wielding the ammo carried");
+            ChatNote($"In a fight: stopped crafting {making} after {_combinesCompleted} combine(s), wielding the ammo carried");
             _pendingBundlePairs.Clear();
             _currentRecipe = null;
             _craftIsUpgrade = false;
@@ -700,8 +710,8 @@ public class MissileCraftingManager
 
                 _host.UseFor((uint)targetId, "Crafting", "missile crafting: wield the new ammo");
                 LastAmmoEquipAt = RynthClock.Now;
-                ChatLog($"Equipped ammo (id=0x{targetId:X8})");
-                Reset($"Done: {_currentRecipe?.OutputName ?? "ammo"}");
+                ChatNote($"Equipped ammo (id=0x{targetId:X8})");
+                Reset($"Done: {_currentRecipe?.OutputName ?? "ammo"}", routine: true);
             }
             else
             {
@@ -925,12 +935,15 @@ public class MissileCraftingManager
         _phaseStart = RynthClock.Now;
     }
 
-    private void Reset(string reason)
+    private void Reset(string reason, bool routine = false)
     {
         if (_topOff)
             FinishTopOff(reason);   // the top-off's own summary line (crafting's are quiet for it)
         else if (State != CraftState.Idle || reason.IndexOf("bundle", StringComparison.OrdinalIgnoreCase) >= 0)
-            ChatLog(reason);
+        {
+            if (routine) ChatNote(reason);
+            else ChatLog(reason);
+        }
 
         StatusMessage = reason;
         State = CraftState.Idle;
@@ -952,6 +965,15 @@ public class MissileCraftingManager
         catch { return false; }
     }
 
+    /// <summary>The kind of ammo to make: "" for Highest available, else the pinned kind (LegacyUiSettings.MissileCraftTier).</summary>
+    internal string Tier => AmmoRecipes.ResolveTier(_settings.MissileCraftTier) ?? string.Empty;
+    private bool PinnedTier => Tier.Length > 0;
+
+    /// <summary>"Deadly Prismatic Arrow is about 82% with Fletching 450, under the 90% line: making Greater Prismatic Arrow instead ...".</summary>
+    internal static string SkippedForSkill(AmmoRecipe skipped, AmmoRecipe made, int skill) =>
+        $"{skipped.OutputName} is about {AmmoRecipes.SuccessChance(skill, skipped.Difficulty):P0} with Fletching {skill}, under the 90% line: "
+        + $"making {made.OutputName} instead (Ammo to make in Mini Remote > Crafting > Ammo pins one kind)";
+
     private void ChatLog(string msg)
     {
         if (_topOff || _topOffQuiet)
@@ -960,5 +982,13 @@ public class MissileCraftingManager
             return;
         }
         try { _host.WriteToChat($"[RynthAi Craft] {msg}", 1); } catch { }
+    }
+
+    /// <summary>A routine crafting step (Chat Messages > Show Progress Notes). Off: the log and the meta engine
+    /// (RoutineChat), so a meta's chat rule on a "[RynthAi Craft]" line keeps working. Problems use ChatLog.</summary>
+    private void ChatNote(string msg)
+    {
+        if (_settings.ChatStatus || _topOff || _topOffQuiet) { ChatLog(msg); return; }
+        try { RoutineChat.Write(_host, false, $"[RynthAi Craft] {msg}", 1); } catch { }
     }
 }

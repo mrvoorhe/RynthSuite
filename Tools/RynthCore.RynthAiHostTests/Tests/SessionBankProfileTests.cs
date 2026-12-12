@@ -10,8 +10,9 @@ namespace RynthCore.RynthAiHostTests.Tests;
 // The session's luminance from the active server profile's bank value (SessionStatsTracker: RynthAi's
 // Mini Remote stats, which RynthTracker shows; 2026-11-02). A server that keeps earned luminance in its
 // bank where the client can't read it has its server plugin publish "bankLuminance" (a /b every minute);
-// its rises are Lum/hr, a drop (spending) isn't negative, and ACECustom's own bank property (9005) wins
-// when it is readable. Without the value nothing changes.
+// its rises are Lum/hr, a drop (spending) isn't negative. Since 2026-12-12 the profile's value wins over
+// the bank property (9005), which can sit stale (R-20261212-034835-5e08); 9005 is used while the profile
+// has none, and the jump between the two sources isn't counted. Without the value nothing changes.
 internal static class SessionBankProfileTests
 {
     private const uint Player = 0x50000D02;
@@ -23,7 +24,9 @@ internal static class SessionBankProfileTests
     {
         r.Add("session stats: the server profile's bank luminance rises are Lum/hr, a drop isn't negative", BankRises);
         r.Add("session stats: without a bank value in the profile, luminance stays as before", NoValue);
-        r.Add("session stats: ACECustom's bank property wins over the profile's bank value", PropertyWins);
+        r.Add("session stats: ACECustom's bank property counts while the profile has no bank value", PropertyWins);
+        r.Add("session stats: the profile's bank value beats a stale 9005, and the switch isn't income", ProfileBeatsStaleProperty);
+        r.Add("session stats: the profile source is held when its value is briefly missing", ProfileHeld);
         r.Add("session stats: the profile's bank baseline carries over a reload", AcrossReload);
     }
 
@@ -111,13 +114,52 @@ internal static class SessionBankProfileTests
     {
         try
         {
-            var host = Create(50);
+            var host = Create(null);
             FakeHost.Quads[(Player, BankedLuminance)] = 1_000_000;
             var t = LogIn(host, Folder("property"));
-            SetBank(900_000);
             FakeHost.Quads[(Player, BankedLuminance)] = 1_000_400;
             NextPoll(t);
-            Check.Eq(t.View.Lum, 400L, "9005's rise counts, the profile's value is not used");
+            Check.Eq(t.View.Lum, 400L, "9005's rise counts while the profile has no bank value");
+            t.OnLogout();
+        }
+        finally { FakeHost.Reset(); FakeServerState.Reset(); }
+    }
+
+    // 9005 is read at login (the profile has no value yet), then the profile gives one: the stale 9005
+    // no longer counts, and the jump from 9005's number to the profile's is not luminance.
+    private static void ProfileBeatsStaleProperty()
+    {
+        try
+        {
+            var host = Create(null);
+            FakeHost.Quads[(Player, BankedLuminance)] = 1_000_000;
+            var t = LogIn(host, Folder("beats"));
+            SetBank(90_000_000);
+            NextPoll(t);
+            Check.Eq(t.View.Lum, 0L, "the switch to the profile isn't income");
+            FakeHost.Quads[(Player, BankedLuminance)] = 1_000_900;   // a 9005 that moves anyway is not used
+            SetBank(90_000_250);
+            NextPoll(t);
+            Check.Eq(t.View.Lum, 250L, "the profile's rise counts, 9005's doesn't");
+            t.OnLogout();
+        }
+        finally { FakeHost.Reset(); FakeServerState.Reset(); }
+    }
+
+    private static void ProfileHeld()
+    {
+        try
+        {
+            var host = Create(5_000);
+            FakeHost.Quads[(Player, BankedLuminance)] = 1_000_000;
+            var t = LogIn(host, Folder("held"));
+            SetBank(null);                                           // the profile reads empty for a moment
+            FakeHost.Quads[(Player, BankedLuminance)] = 2_000_000;
+            NextPoll(t);
+            Check.Eq(t.View.Lum, 0L, "no fall back to 9005 when the profile is briefly empty");
+            SetBank(5_100);
+            NextPoll(t);
+            Check.Eq(t.View.Lum, 100L, "the profile carries on from its own baseline");
             t.OnLogout();
         }
         finally { FakeHost.Reset(); FakeServerState.Reset(); }

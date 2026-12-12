@@ -29,7 +29,7 @@ namespace RynthCore.Plugin.RynthAi;
 // macro on or off, waiting up to a minute for a safe moment.
 public sealed partial class RynthAiPlugin
 {
-    internal const string AmmoUsage = "Usage: /ra ammo [status | make | stop | show | auto [on|off|status|below N|upto M]]";
+    internal const string AmmoUsage = "Usage: /ra ammo [status | make | stop | show | kind [highest|<kind>] | auto [on|off|status|below N|upto M]]";
     internal const string AmmoAutoUsage = "Usage: /ra ammo auto [status | on | off | below <1-5000> | upto <1-10000>]";
     /// <summary>Make ammo now waits this long for a safe moment, then gives up (said in chat).</summary>
     internal const long AmmoMakeNowWaitMs = 60_000;
@@ -70,6 +70,9 @@ public sealed partial class RynthAiPlugin
         {
             case "auto":
                 HandleAmmoAutoCommand(parts);
+                return;
+            case "kind":
+                HandleAmmoKindCommand(parts);
                 return;
             case "show":
             {
@@ -145,6 +148,40 @@ public sealed partial class RynthAiPlugin
         ok = true;
         return $"[RynthAi] Make ammo now: making {look.Recipe.OutputName} up to {target} as soon as it is safe (no monster within "
                + $"{KitSafeRadiusYd(s):0} yd, no fight, in peace mode); waits up to {AmmoMakeNowWaitMs / 1000} s. /ra ammo stop to stop.";
+    }
+
+    // ── /ra ammo kind ───────────────────────────────────────────────────────
+
+    /// <summary>
+    /// /ra ammo kind [highest | &lt;kind&gt;]: which ammo crafting makes (a profile setting, LegacyUiSettings.MissileCraftTier).
+    /// "highest" (the default) makes the best kind the bundles and Fletching make reliably; a kind
+    /// ("deadly prismatic") makes only that one, so other bundles in the pack are left alone.
+    /// </summary>
+    private void HandleAmmoKindCommand(string[] parts)
+    {
+        var settings = _dashboard?.Settings;
+        if (settings == null) { ReplyFail("[RynthAi] Ammo to make: not ready yet (log in first)."); return; }
+        string typed = parts.Length > 3 ? string.Join(" ", parts, 3, parts.Length - 3).Trim() : string.Empty;
+        string current = AmmoRecipes.ResolveTier(settings.MissileCraftTier) ?? string.Empty;
+        if (typed.Length == 0)
+        {
+            ReplyOk("[RynthAi] Ammo to make: " + (current.Length == 0 ? AmmoRecipes.HighestAvailable : current + " only")
+                    + ". /ra ammo kind highest | /ra ammo kind <kind>, e.g. deadly prismatic.");
+            return;
+        }
+        string? tier = AmmoRecipes.ResolveTier(typed);
+        if (tier == null)
+        {
+            ReplyFail($"[RynthAi] Ammo to make: no kind called '{typed}'. Kinds: highest, "
+                      + string.Join(", ", System.Linq.Enumerable.Take(AmmoRecipes.Tiers, 8)) + ", ... (Mini Remote > Crafting > Ammo lists them all).");
+            return;
+        }
+        settings.MissileCraftTier = tier;
+        _dashboard?.SaveSettings();
+        _missileCraftingManager?.LookTopOff(forceRefresh: false);
+        ReplyOk("[RynthAi] Ammo to make: " + (tier.Length == 0
+            ? AmmoRecipes.HighestAvailable + " (the best kind your bundles and Fletching make reliably)."
+            : tier + " only: bundles of other kinds in the pack are left alone."));
     }
 
     // ── /ra ammo auto ───────────────────────────────────────────────────────

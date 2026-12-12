@@ -21,6 +21,7 @@ internal enum TickStep
     PendingStops,
     AnimStuck,
     CreatureSave,
+    MobLocations,
     AutoSave,
     MapBake,
     WatchedFiles,
@@ -49,6 +50,7 @@ internal enum TickStep
     AutoVendor,
     AutoTrade,
     TradeShop,
+    BuffBot,
     WeaponElements,
     AutoKits,
     AutoAmmo,
@@ -116,6 +118,7 @@ internal sealed class TickGuard
         Add(TickStep.DifficultyTier,    "difficulty tier",          LogCat.Combat);
         Add(TickStep.PendingStops,      "held stops",               LogCat.Navigation, essential: true);
         Add(TickStep.CreatureSave,      "creature data save",       LogCat.Combat);
+        Add(TickStep.MobLocations,      "monster location tracker", LogCat.Combat);
         Add(TickStep.AutoSave,          "settings autosave",        LogCat.UI);
         Add(TickStep.MapBake,           "dungeon map bake",         LogCat.Navigation);
         Add(TickStep.WatchedFiles,      "monster and nav files",    LogCat.UI);
@@ -144,6 +147,7 @@ internal sealed class TickGuard
         Add(TickStep.AutoVendor,        "AutoVendor",               LogCat.Vendor);
         Add(TickStep.AutoTrade,         "AutoTrade",                LogCat.Vendor);
         Add(TickStep.TradeShop,         "Trade Shop",               LogCat.Vendor);
+        Add(TickStep.BuffBot,           "buff bot",                 LogCat.Buffing);
         Add(TickStep.WeaponElements,    "weapon elements",          LogCat.Combat);
         Add(TickStep.AutoKits,          "make kits when low",       LogCat.Crafting);
         Add(TickStep.AutoAmmo,          "make ammo when low",       LogCat.Crafting);

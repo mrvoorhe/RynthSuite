@@ -246,10 +246,14 @@ internal sealed class OutdoorHunt
     /// <summary>Walking to a square of the area not seen lately (no monster in range).</summary>
     public bool Roaming => _roaming;
 
-    public void Start(DateTime now, Vec at)
+    /// <summary>
+    /// Starts the hunt at <paramref name="at"/>. <paramref name="centre"/>: the Hunt Radius stays round this
+    /// instead (a hunt picked up again, <see cref="CentreToKeep"/>); null: round <paramref name="at"/>.
+    /// </summary>
+    public void Start(DateTime now, Vec at, Vec? centre = null)
     {
         Active = true;
-        Anchor = at;
+        Anchor = centre ?? at;
         TargetId = 0;
         _skip.Clear();
         _skipCells.Clear();
@@ -260,8 +264,21 @@ internal sealed class OutdoorHunt
         SpotFine();
         _steppingBack = false;
         _lastPlan = _lastPick = _arrivedSince = DateTime.MinValue;
-        Note = $"started at {at.X:0},{at.Y:0}";
+        Note = centre is Vec c
+            ? $"started at {at.X:0},{at.Y:0}, the Hunt Radius still round {c.X:0},{c.Y:0} ({at.FlatDistanceTo(c):0} yd away)"
+            : $"started at {at.X:0},{at.Y:0}";
     }
+
+    /// <summary>
+    /// The centre a hunt picked up again keeps (the macro started again, Keep Hunting After Death), or null:
+    /// start round where it stands. Before 2026-12-10 every pick-up started round where the character stood,
+    /// and the roam walks to the edge of the area, so each pause moved the circle up to a Hunt Radius on:
+    /// a Hunt Radius of 2000 walked off across the map. Kept only with a Hunt Radius set (Anywhere has no
+    /// circle to keep) and the character still inside it; one who ended up outside (a lifestone far off,
+    /// walked away while it was paused) starts round where they are, as before.
+    /// </summary>
+    internal static Vec? CentreToKeep(Vec? previous, Vec me, double radiusYd) =>
+        previous is Vec p && radiusYd > 0 && me.FlatDistanceTo(p) <= radiusYd ? p : null;
 
     public void Stop()
     {

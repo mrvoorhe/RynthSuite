@@ -7,9 +7,13 @@
 //  GetPlayerPick): a middle-click on something in the world (the object under
 //  the cursor; AC's selection doesn't change, so a running bot keeps its
 //  target), or a selection the player made (a click in the world or a pack,
-//  the selection keys, a radar dot). Selections a plugin makes through the API
-//  (RynthAi's targets and loot) never reach it. Pinned (the window's pin, saved
-//  in the character file): only a middle-click changes it.
+//  the selection keys, a radar dot), or the player's Appraise hotkey (engine
+//  Settings > Hotkeys: the object under the mouse, else the selection). Selections
+//  a plugin makes through the API (RynthAi's targets and loot) never reach it.
+//  Pinned (the window's pin, saved in the character file): only a middle-click or
+//  the hotkey changes it. The trigger setting (2026-12-11): Middle click (the
+//  default) or None, for a player whose middle button does something else in AC;
+//  Appraisal/AppraisalPickRule.cs decides.
 //
 //  A new pick is appraised (RequestId) unless the server answered for it in the
 //  last few seconds; a creature's health is asked for every 2 s while it shows,
@@ -48,6 +52,11 @@ public sealed partial class RynthDefectivePlugin
     internal bool UsesAppraisal => UsesShortcutBar && Host.HasPlayerPick;
 
     private bool AppraisalPinned => _identityKnown && _session.Data.Settings.AppraisalPinned;
+
+    private AppraisalTrigger AppraisalTriggerSetting =>
+        // An engine before v101 has no Appraise key: a saved None would leave no way to appraise, so it stays
+        // Middle click there (the saved choice is kept for a newer engine).
+        _identityKnown && Host.HasAppraiseHotkey ? _session.Data.Settings.AppraisalTrigger : AppraisalTrigger.MiddleClick;
 
     /// <summary>RynthPluginRenderEmbed "window:appraisal" (":popout" when popped out). 1 drawn, 0 not ready, -2 failed (three in a row). Render thread.</summary>
     internal int RenderAppraisal(bool popped, out float wantHeight)
@@ -88,7 +97,7 @@ public sealed partial class RynthDefectivePlugin
         {
             TakePick(now);
             bool shown = now - System.Threading.Volatile.Read(ref _appraisalDrawnMs) <= 2000;
-            if (!shown || _appraisalId == 0) { if (_appraisalId == 0) _appraisalView = new AppraisalView(true, null, "", AppraisalPinned, false); return; }
+            if (!shown || _appraisalId == 0) { if (_appraisalId == 0) _appraisalView = new AppraisalView(true, null, "", AppraisalPinned, false, AppraisalTriggerSetting); return; }
             AskServer(now);
             if (now < _nextAppraisalMs) return;
             _nextAppraisalMs = now + AppraisalBuildMs;
@@ -101,11 +110,13 @@ public sealed partial class RynthDefectivePlugin
     private void TakePick(long now)
     {
         int seq = Host.GetPlayerPick(out uint id, out RynthPickKind kind);
-        if (_pickSeq < 0) { _pickSeq = seq; if (seq > 0 && id != 0) Adopt(id, kind, now, open: false); return; }   // the last pick before a reload
-        if (seq == _pickSeq || id == 0) return;
+        bool first = _pickSeq < 0;
+        if (seq == _pickSeq) return;
         _pickSeq = seq;
-        if (kind == RynthPickKind.Selected && AppraisalPinned) return;
-        Adopt(id, kind, now, open: kind == RynthPickKind.MiddleClick);
+        if (seq <= 0 || id == 0) return;
+        AppraisalPickRule.Decision d = AppraisalPickRule.Decide(kind, AppraisalPinned, AppraisalTriggerSetting);
+        if (!d.Take) return;
+        Adopt(id, kind, now, open: d.Open && !first);   // the last pick before a reload: shown, the window not opened
     }
 
     private void Adopt(uint id, RynthPickKind kind, long now, bool open)
@@ -113,7 +124,12 @@ public sealed partial class RynthDefectivePlugin
         bool same = id == _appraisalId;
         _appraisalId = id;
         _appraisalPickedMs = now;
-        _appraisalSource = kind == RynthPickKind.MiddleClick ? "Middle-clicked" : "Your selection";
+        _appraisalSource = kind switch
+        {
+            RynthPickKind.MiddleClick => "Middle-clicked",
+            RynthPickKind.Hotkey => "Your Appraise key",
+            _ => "Your selection",
+        };
         if (!same) { _appraisalHealth = null; _appraisalLast = null; }
         _nextAppraisalMs = 0;
         _nextAppraisalHealthMs = 0;
@@ -154,10 +170,10 @@ public sealed partial class RynthDefectivePlugin
         if (!Host.TryGetObjectProperties(id, out ObjectProperties? p) || p == null)
         {
             // Gone from view (a despawn, out of range): keep what was last read.
-            return new AppraisalView(true, _appraisalLast, source, AppraisalPinned, Gone: true);
+            return new AppraisalView(true, _appraisalLast, source, AppraisalPinned, Gone: true, AppraisalTriggerSetting);
         }
         if (p.QualitiesPending && _appraisalLast != null)
-            return new AppraisalView(true, _appraisalLast, source, AppraisalPinned, false);   // the engine reads AC's tables next tick
+            return new AppraisalView(true, _appraisalLast, source, AppraisalPinned, false, AppraisalTriggerSetting);   // the engine reads AC's tables next tick
 
         var input = new AppraisalInput
         {
@@ -185,7 +201,7 @@ public sealed partial class RynthDefectivePlugin
         }
         AppraisalDoc doc = AppraisalText.Build(input);
         _appraisalLast = doc;
-        return new AppraisalView(true, doc, source, AppraisalPinned, false);
+        return new AppraisalView(true, doc, source, AppraisalPinned, false, AppraisalTriggerSetting);
     }
 
     /// <summary>A player's character (the engine flags the player itself; others by their ObjectDescriptionFlags Player bit).</summary>
@@ -206,8 +222,35 @@ public sealed partial class RynthDefectivePlugin
         RequestSave();
         _nextAppraisalMs = 0;
         Print(_session.Data.Settings.AppraisalPinned
-            ? "Appraisal pinned: only a middle-click changes it."
-            : "Appraisal follows your own clicks and middle-clicks.");
+            ? $"Appraisal pinned: only {AppraisalPickRule.PinnedBy(AppraisalTriggerSetting)} changes it."
+            : $"Appraisal follows your own clicks and {AppraisalPickRule.PinnedBy(AppraisalTriggerSetting)}.");
+    }
+
+    /// <summary>/rdef appraisal trigger [middle | none]: what opens the window on the object under the mouse.</summary>
+    private void SetAppraisalTrigger(string arg)
+    {
+        if (!_identityKnown) { PrintFail("Log in first."); return; }
+        DefSettings st = _session.Data.Settings;
+        if (arg.Length == 0)
+        {
+            Print($"Appraisal trigger: {AppraisalPickRule.Names[(int)st.AppraisalTrigger]}. {AppraisalPickRule.HotkeyHint}");
+            return;
+        }
+        if (!AppraisalPickRule.TryParse(arg, out AppraisalTrigger t))
+        {
+            PrintFail("Usage: /rdef appraisal trigger middle | none");
+            return;
+        }
+        if (t != AppraisalTrigger.MiddleClick && !Host.HasAppraiseHotkey)
+        {
+            PrintFail("This RynthCore has no Appraise key (it needs plugin API v101), so the middle-click stays the trigger.");
+            return;
+        }
+        st.AppraisalTrigger = t;
+        RequestSave();
+        Print(t == AppraisalTrigger.MiddleClick
+            ? "Appraisal trigger: middle click. A middle-click on something appraises it."
+            : "Appraisal trigger: none. Middle-clicks are left alone. " + AppraisalPickRule.HotkeyHint);
     }
 
     /// <summary>/rdef appraisal [pin|unpin|0x8000ABCD]: the window, the pin, or (a test hook) appraise that object.</summary>
@@ -218,6 +261,11 @@ public sealed partial class RynthDefectivePlugin
         if (t.Length == 0)
         {
             Answer(DefReplies.Window("Appraisal window", Host.SetPanelOpen(AppraisalWindow.Title, RynthPanelOpen.Toggle)));
+            return;
+        }
+        if (t.StartsWith("trigger", StringComparison.OrdinalIgnoreCase))
+        {
+            SetAppraisalTrigger(t[7..].Trim());
             return;
         }
         switch (t.ToLowerInvariant())
@@ -235,7 +283,7 @@ public sealed partial class RynthDefectivePlugin
             Adopt(pick, RynthPickKind.MiddleClick, Environment.TickCount64, open: true);
             Print($"Appraising {_session.ObjectName(pick)} (0x{pick:X8}).");
         }
-        else PrintFail(why + " Usage: /rdef appraisal [pin | unpin | again | popout | dock | 0x8000ABCD]");
+        else PrintFail(why + " Usage: /rdef appraisal [pin | unpin | again | popout | dock | trigger middle|none | 0x8000ABCD]");
     }
 
     private static string Ago(long ms)

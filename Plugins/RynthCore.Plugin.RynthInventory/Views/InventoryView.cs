@@ -88,6 +88,7 @@ internal sealed partial class InventoryView
     {
         InventorySettings s = _c.Settings;
         w.InputText("Search", "q", _search, 128, v => { _search = v; Invalidate(); }, UiFormat.InputAutoSelectAll);
+        w.Tooltip("Words in the item's name, all of them; \"quoted words\" as one.\n" + RatingSearch.Help);
 
         // Servers: the one you're on first, the others labelled.
         w.ToggleButton("All servers", "srv.all", _server == null, () => { _server = null; _characterKey = null; Invalidate(); }, small: true);
@@ -329,11 +330,13 @@ internal sealed partial class InventoryView
         string set = ItemNames.Set(it.SetId);
         if (set.Length > 0) more.Add(set);
         if (more.Count > 0) w.Text(string.Join(", ", more));
+        string ratings = RatingSearch.Describe(it);
+        if (ratings.Length > 0) w.Text("Ratings: " + ratings);
         if (it.Place == ItemPlace.Equipped && it.Slot != 0) w.Text("Slot: " + ItemNames.Slot(it.Slot));
         if (it.SpellNames.Length > 0) w.TextWrapped("Spells: " + string.Join(", ", it.SpellNames));
         else if (it.Spells.Length > 0) w.TextWrapped("Spells: " + string.Join(", ", Array.ConvertAll(it.Spells, x => "#" + x.ToString(CultureInfo.InvariantCulture))));
         if (!it.Identified && it.Category is ItemCategory.Weapon or ItemCategory.Armor or ItemCategory.Clothing or ItemCategory.Jewelry or ItemCategory.Caster)
-            w.TextDisabled("Not identified when scanned: spells, workmanship and set may be missing.");
+            w.TextDisabled("Not identified when scanned: spells, workmanship, set and ratings may be missing.");
         w.TextDisabled($"Item 0x{it.Id:X8}" + (it.Wcid != 0 ? $", class {it.Wcid}" : ""));
     }
 

@@ -53,6 +53,7 @@ internal static class LootWandTests
         r.Add("loot wands: a switched-off rule that would take the wand is named (/ra loot why, chat, window)", SwitchedOffRuleNamed);
         r.Add("loot wands: on a corpse the wand's damage is read from the host after its ID and it is kept", CorpseWandKept);
         r.Add("loot wands: on a corpse, a wand left because its rule is switched off says so in the log", CorpseWandSwitchedOff);
+        r.Add("loot chat: Show Loot Rule off keeps the corpse pickup's \"Loot rule:\" line out of chat (log only)", CorpseLootRuleLineQuiet);
     }
 
     private static VTankLootProfile Excerpt()
@@ -265,7 +266,7 @@ internal static class LootWandTests
         public readonly RynthAiPlugin P = new();
         public readonly LegacyUiSettings S = new()
         {
-            IsMacroRunning = true, EnableLooting = true, EnableCombat = false, LootOwnership = 0,
+            IsMacroRunning = true, EnableLooting = true, ChatLootDetails = true, EnableCombat = false, LootOwnership = 0,
             LootContentSettleMs = 0, LootEmptyCorpseMs = 0, StopLootingWhenPackFull = false,
             LootAssessWindowMs = 200, LootCorpseTimeoutMs = 12_000,
         };
@@ -331,6 +332,18 @@ internal static class LootWandTests
         Check.True(Moved(), "taken once the ID is in");
         Check.True(FakeHost.Chat.Any(c => c.Contains("Loot rule: Fire Sceptre -> [Keep] (W) War (Max 385)")),
             "by LootSnob's War (Max 385) (chat: " + string.Join(" | ", FakeHost.Chat.Where(c => c.Contains("Loot rule"))) + ")");
+    });
+
+    private static void CorpseLootRuleLineQuiet() => Clocked(() =>
+    {
+        var bot = OpenCorpse(Excerpt(), "loot-wand-quiet.utl");
+        bot.S.ChatLootRule = false;
+        Identify();
+        for (int i = 0; i < 200 && !Moved(); i++) { _now += 20; bot.Tick(); }
+        Check.True(Moved(), "still taken");
+        Check.False(FakeHost.Chat.Any(c => c.Contains("Loot rule:")),
+            "no Loot rule line in chat (chat: " + string.Join(" | ", FakeHost.Chat.Where(c => c.Contains("Loot rule"))) + ")");
+        Check.True(FakeHost.Logs.Any(l => l.Contains("Loot rule: Fire Sceptre -> [Keep] (W) War (Max 385)")), "the log still has it");
     });
 
     private static void CorpseWandSwitchedOff() => Clocked(() =>

@@ -16,6 +16,8 @@ internal sealed class LegacyNavigationUi
 
     /// <summary>Starts the Dungeon Patrol here (set by the plugin; run on the plugin tick).</summary>
     public Action? StartPatrol;
+    /// <summary>The Stop Navigation button was pressed (the player's own nav off: it ends the outdoor hunt too).</summary>
+    public Action? PlayerTurnedNavOff;
 
     private readonly string[] _routeTypes = { "Once", "Circular", "Linear", "Follow" };
     private readonly string[] _addModes = { "End", "Above", "Below" };
@@ -65,7 +67,10 @@ internal sealed class LegacyNavigationUi
             ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(0.70f, 0.15f, 0.15f, 1f));
             ImGui.PushStyleColor(ImGuiCol.ButtonActive,  new Vector4(0.35f, 0.08f, 0.08f, 1f));
             if (ImGui.Button("Stop Navigation", new Vector2(-1, 28)))
+            {
                 _settings.EnableNavigation = false;
+                PlayerTurnedNavOff?.Invoke();
+            }
             ImGui.PopStyleColor(3);
         }
         else

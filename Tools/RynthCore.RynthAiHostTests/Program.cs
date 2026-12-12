@@ -122,6 +122,7 @@ internal static class Program
         OutdoorHuntTests.Register(runner);
         HuntOnLoginTests.Register(runner);
         AnimStuckWatchTests.Register(runner);
+        AnimStuckNavTests.Register(runner);
         RecallRetryTests.Register(runner);
         KeepHuntingAfterDeathTests.Register(runner);
         HuntBuildingTests.Register(runner);
@@ -136,6 +137,7 @@ internal static class Program
         BoostNavTests.Register(runner);
         NavHeadingTests.Register(runner);
         LootNothingLineTests.Register(runner);
+        ChatPassTests.Register(runner);
         LootPerDayTests.Register(runner);
         ChestLootTests.Register(runner);
         ItemToolTests.Register(runner);
@@ -156,6 +158,7 @@ internal static class Program
         CastSafetyTests.Register(runner);
         HealLatencyTests.Register(runner);
         HealGraceTests.Register(runner);
+        ZeroHealTests.Register(runner);
         HealHoldTests.Register(runner);
         HealUpSpeedTests.Register(runner);
         MacroStopSourceTests.Register(runner);
@@ -207,6 +210,7 @@ internal static class Program
         DebuffPassTests.Register(runner);
         DebuffWandTests.Register(runner);
         ProfileLoadTests.Register(runner);
+        SettingChangeLogTests.Register(runner);
         ActivityInterfaceTests.Register(runner);
         CastNoDamageTests.Register(runner);
         ManaReserveTests.Register(runner);
@@ -254,6 +258,7 @@ internal static class Program
         CallStateRepairTests.Register(runner);
         ProfileButtonTests.Register(runner);
         MonsterProfileTests.Register(runner);
+        ServerFolderTests.Register(runner);
         ProfileStartTests.Register(runner);
         NamedLayoutRowTests.Register(runner);
         GiveProfileTests.Register(runner);
@@ -267,6 +272,7 @@ AmmoAutoPluginTests.Register(runner);
         ServerHubClientLookupTests.Register(runner);
         UbMtSafetyTests.Register(runner);
         DifficultyTierTests.Register(runner);
+        MobLocationTests.Register(runner);
         TickIsolationTests.Register(runner);
         ChoresInFightTests.Register(runner);
         AetheriaUnboxTests.Register(runner);
@@ -280,6 +286,7 @@ AmmoAutoPluginTests.Register(runner);
         WieldBanTests.Register(runner);
         ActiveGearTests.Register(runner);
         TradeShopPluginTests.Register(runner);
+        BuffBotTests.Register(runner);
         FeatureSearchTests.Register(runner);
         FeatureCatalogTests.Register(runner);
         AcMapsTests.Register(runner);

@@ -142,6 +142,10 @@ internal static partial class Program
         RecentLum = { (Now.AddMinutes(-2).Ticks, 300), (Now.AddMinutes(-1).Ticks, 700) },
         DeathCountBase = 17,
         DeathOpen = true,
+        BankSource = 2,
+        BankDead = true,
+        BankMovedUtcTicks = Now.AddMinutes(-7).Ticks,
+        OwnSinceMove = 1_234,
     };
 
     private static void SameState(TrackerSessionState a, TrackerSessionState b, string what)
@@ -173,6 +177,10 @@ internal static partial class Program
         Eq(string.Join(";", a.RecentLum), string.Join(";", b.RecentLum), what + " recentlum");
         Eq(a.DeathCountBase, b.DeathCountBase, what + " deathsbase");
         Eq(a.DeathOpen, b.DeathOpen, what + " deathopen");
+        Eq(a.BankSource, b.BankSource, what + " banksource");
+        Eq(a.BankDead, b.BankDead, what + " bankdead");
+        Eq(a.BankMovedUtcTicks, b.BankMovedUtcTicks, what + " bankmoved");
+        Eq(a.OwnSinceMove, b.OwnSinceMove, what + " ownsincemove");
     }
 
     // First read is the baseline; rises count; a drop only moves the baseline.

@@ -28,6 +28,7 @@ internal static class IgnoreMonsterTests
         r.Add("monster ignore: a Priority 0 monster hitting the player is still never targeted", NotTargetedWhenAttackingUs);
         r.Add("monster ignore: Priority 1, no rule and the Default row behave as before", UnchangedForOtherPriorities);
         r.Add("players (R-20261206-211001-26f2): a player or a player's pet the cache calls a monster is never scanned or locked, even engaged", PlayersNeverTargeted);
+        r.Add("players (2026-12-05 PvP report): not hunted, not counted for a ring, refused for a target lock, dropped from the tick once known", PlayersInOtherPaths);
     }
 
     // -- 0. the owner is told what Priority 0 means now -----------------------
@@ -112,6 +113,43 @@ internal static class IgnoreMonsterTests
     };
 
     private static bool Scanned(CombatManager c, uint id) => c.ScannedTargets.Any(t => (uint)t.Id == id);
+
+    // "Rynth attacking other players" (a 2026-12-05 Discord report, a PvP server). Release 2026.12.7.1
+    // kept players and their pets out of the scan and away from magic attacks; these paths read the
+    // world themselves and still took them for monsters.
+    private static void PlayersInOtherPaths()
+    {
+        var c = World(null, out var ids, ("Allegiance Avatar", 3f), ("Another Player", 4f), (Soldier, 8f));
+        uint avatar = ids[0], player = ids[1], soldier = ids[2];
+        c.IsPlayerOrPet = id => (uint)id == avatar || (uint)id == player;
+
+        // Outdoor hunt: the hunt walks to these candidates.
+        var hunt = new List<OutdoorHunt.Candidate>();
+        c.HuntCandidates(100, hunt);
+        Check.True(hunt.Any(h => (uint)h.Id == soldier), "the soldier is a hunt candidate");
+        Check.False(hunt.Any(h => (uint)h.Id == avatar || (uint)h.Id == player), "the player and the pet are not");
+
+        // Ring choice: only the soldier is a monster in reach.
+        Check.Eq(c.CountMonstersInRange(10), 1, "the ring count leaves out the player and the pet");
+
+        // Target lock / Fight the monster I select: refused with the reason, not a silent wait.
+        Check.True(c.ForcedTargetRefusal(unchecked((int)player))?.Contains("player") == true, "a target lock on a player is refused");
+        Check.Eq(c.ForcedTargetRefusal(unchecked((int)soldier)), null, "on the soldier it isn't");
+
+        // Without the check (no answer) a monster is a monster, as before.
+        c.IsPlayerOrPet = null;
+        Check.Eq(c.CountMonstersInRange(10), 3, "no IsPlayerOrPet: all three counted");
+
+        // Locked before it was known to be a player's (its pet owner came later): the next tick drops it.
+        var late = World(null, out var ids2, ("Allegiance Avatar", 3f));
+        late.EngageForTest(unchecked((int)ids2[0]));
+        late.IsPlayerOrPet = id => (uint)id == ids2[0];
+        ((LegacyUiSettings)typeof(CombatManager).GetField("_settings", Any)!.GetValue(late)!).EnableCombat = true;
+        late.Think();
+        Check.Eq(late.activeTargetId, 0, "the tick drops it before any attack");
+        Check.True(FakeHost.Logs.Any(l => l.Contains("a player or a player's pet: never fought")), "and says why");
+
+    }
 
     private static void PlayersNeverTargeted()
     {
