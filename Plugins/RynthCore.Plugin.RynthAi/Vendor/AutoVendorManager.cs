@@ -1207,7 +1207,7 @@ internal sealed class AutoVendorManager
 
             ItemFacts f = InventoryFacts(wo, safety.Appraised);
             ProfileVerdict verdict = AutoVendorRules.Decide(_profile.Rules, Judge(EvalObject(wo), f, ctx));
-            SellDecision sd = AutoVendorRules.JudgeSell(verdict);
+            SellDecision sd = AutoVendorRules.JudgeSell(verdict, wo.ObjectClass == AcObjectClass.Salvage);
 
             if (unsafeWhy != null)
             {

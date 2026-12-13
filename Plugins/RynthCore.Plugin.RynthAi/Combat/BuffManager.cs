@@ -1334,8 +1334,8 @@ public partial class BuffManager : IDisposable
     {
         inCombat = InCombatNow();
         value = 0;
-        if (_settings.EmergencyHealAt > 0 && hp <= _settings.EmergencyHealAt) { value = _settings.EmergencyHealAt; return "Emergency Heal At"; }
-        if (StaminaToHealthAllowed(_settings, hp, stamPct)) { value = _settings.StaminaToHealthAt; return "Stamina To Health At"; }
+        if (_settings.EmergencyHealLine > 0 && hp <= _settings.EmergencyHealLine) { value = _settings.EmergencyHealLine; return "Emergency Heal At"; }
+        if (StaminaToHealthAllowed(_settings, hp, stamPct)) { value = _settings.StaminaToHealthLine; return "Stamina To Health At"; }
         bool fightLines = FightHealthLine(inCombat);
         value = fightLines ? _settings.HealAt : _settings.TopOffHP;
         if (hp < value) return fightLines ? "Heal At" : "Top Off HP";
@@ -2429,7 +2429,7 @@ public partial class BuffManager : IDisposable
     /// </summary>
     private void WarnNoFightHealLine(int hp)
     {
-        if (_settings.HealAt > 0 || _settings.EmergencyHealAt > 0 || _settings.StaminaToHealthAt > 0) return;
+        if (_settings.HealAt > 0 || _settings.EmergencyHealLine > 0 || _settings.StaminaToHealthLine > 0) return;
         if (hp <= 0 || hp >= Math.Max(1, _settings.TopOffHP)) return;
         var now = RynthClock.Now;
         if ((now - _noFightLineLoggedAt).TotalSeconds < 60) return;
@@ -2559,12 +2559,12 @@ public partial class BuffManager : IDisposable
 
     /// <summary>True when Stamina To Health At / Min Stamina allow Stamina to Health Self now.</summary>
     internal static bool StaminaToHealthAllowed(LegacyUiSettings s, int healthPct, int staminaPct)
-        => s.StaminaToHealthAt > 0 && healthPct <= s.StaminaToHealthAt && staminaPct > s.StaminaToHealthMinStamina;
+        => s.StaminaToHealthLine > 0 && healthPct <= s.StaminaToHealthLine && staminaPct > s.StaminaToHealthMinStamina;
 
     /// <summary>The emergency step of CheckVitals (order in the comment there). True = handled.</summary>
     private bool TryEmergencyVitals(int curHealthPct, int curStamPct)
     {
-        int emergencyAt = _settings.EmergencyHealAt;
+        int emergencyAt = _settings.EmergencyHealLine;
         bool emergencyKit = emergencyAt > 0 && curHealthPct <= emergencyAt;
         bool stamToHealth = StaminaToHealthAllowed(_settings, curHealthPct, curStamPct);
         if (!emergencyKit && !stamToHealth) return false;
@@ -2602,7 +2602,7 @@ public partial class BuffManager : IDisposable
     /// </summary>
     private void TryEmergencyHealWhilePending()
     {
-        int emergencyAt = _settings.EmergencyHealAt;
+        int emergencyAt = _settings.EmergencyHealLine;
         if (emergencyAt <= 0 || _vitals.HealthPct > emergencyAt) return;
         if ((RynthClock.Now - _lastPendingEmergencyHealAt).TotalMilliseconds < 2500) return;
         if (IsAwaitingCastResolution() || BusyHoldsHeal() || KitPending()) return;
@@ -5497,7 +5497,7 @@ public partial class BuffManager : IDisposable
     {
         if (_vitals.MaxHealth <= 0) return HealNeed.None;
         int hp = _vitals.HealthPct;
-        int emergencyAt = _settings.EmergencyHealAt;
+        int emergencyAt = _settings.EmergencyHealLine;
         if (emergencyAt > 0 && hp <= emergencyAt) return HealNeed.Emergency;
         // A one-touch heal the player asked for counts as a heal whatever the lines say (BuffManager.OneTouch.cs).
         return HealthUnderAnyLine(hp, _vitals.StaminaPct) || _oneTouchHealthScope ? HealNeed.Heal : HealNeed.None;
@@ -5579,8 +5579,8 @@ public partial class BuffManager : IDisposable
         int hp = _vitals.HealthPct, st = _vitals.StaminaPct, mp = _vitals.ManaPct;
         if (HealthUnderAnyLine(hp, st)) return false;
         if (hp < Math.Max(_settings.HealAt, _settings.TopOffHP)) return false;
-        if (_settings.EmergencyHealAt > 0 && hp <= _settings.EmergencyHealAt) return false;
-        if (_settings.StaminaToHealthAt > 0 && hp <= _settings.StaminaToHealthAt) return false;
+        if (_settings.EmergencyHealLine > 0 && hp <= _settings.EmergencyHealLine) return false;
+        if (_settings.StaminaToHealthLine > 0 && hp <= _settings.StaminaToHealthLine) return false;
         if (mp < Math.Max(_settings.GetManaAt, _settings.TopOffMana)) return false;
         if (ManaUnderLine(true, out _) || ManaUnderLine(false, out _)) return false;   // the mana reserve too
         if (st < Math.Max(_settings.RestamAt, _settings.TopOffStam)) return false;

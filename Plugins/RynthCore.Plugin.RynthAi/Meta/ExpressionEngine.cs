@@ -3830,6 +3830,8 @@ internal sealed partial class ExpressionEngine
             ["AutoVendorThink"]            = (() => B(s.AutoVendorThink),            v => s.AutoVendorThink            = ToDouble(v) != 0),
             ["AutoVendorShowMerchantInfo"] = (() => B(s.AutoVendorShowMerchantInfo), v => s.AutoVendorShowMerchantInfo = ToDouble(v) != 0),
             ["AutoVendorOnlyFromMainPack"] = (() => B(s.AutoVendorOnlyFromMainPack), v => s.AutoVendorOnlyFromMainPack = ToDouble(v) != 0),
+            ["EmergencyHealOn"] = (() => B(s.EmergencyHealOn), v => s.EmergencyHealOn = ToDouble(v) != 0),
+            ["StaminaToHealthOn"] = (() => B(s.StaminaToHealthOn), v => s.StaminaToHealthOn = ToDouble(v) != 0),
             ["AutoVendorTries"]            = (() => I(s.AutoVendorTries),            v => { if (int.TryParse(v, out int i)) s.AutoVendorTries = Math.Clamp(i, 1, 20); }),
             ["AutoVendorTriesTime"]        = (() => I(s.AutoVendorTriesTime),        v => { if (int.TryParse(v, out int i)) s.AutoVendorTriesTime = Math.Clamp(i, 500, 30000); }),
             // AutoTrade (UB names map here through /ub opt: AutoTrade.Enabled -> AutoTradeEnabled, ...)

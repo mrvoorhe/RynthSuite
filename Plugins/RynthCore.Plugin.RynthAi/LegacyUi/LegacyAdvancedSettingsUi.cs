@@ -170,8 +170,9 @@ internal sealed class LegacyAdvancedSettingsUi
             _settings.AutoVendorTriesTime = Math.Clamp(_settings.AutoVendorTriesTime, 500, 30000);
 
         ImGui.Spacing();
-        ImGui.TextDisabled("Never sold: equipped, attuned, bonded, retained, tinkered, imbued,");
-        ImGui.TextDisabled("inscribed, rare, zero value, packs, or anything a Keep rule could match.");
+        ImGui.TextDisabled("Never sold: equipped, attuned, retained, tinkered, imbued, inscribed,");
+        ImGui.TextDisabled("rare, zero value, packs, or anything a Keep rule could match.");
+        ImGui.TextDisabled("Bonded items sell. Salvage bags sell unless a Keep rule matches.");
 
         RenderAutoTrade();
     }
@@ -594,9 +595,15 @@ internal sealed class LegacyAdvancedSettingsUi
                 SafeImGui.Text("Self Vitals (%)");
                 ImGui.SetNextItemWidth(120);
                 ImGui.SliderInt("Heal At", ref _settings.HealAt, 0, 100);
+                ImGui.Checkbox("##EmergencyHealOn", ref _settings.EmergencyHealOn);
+                if (ImGui.IsItemHovered()) SafeImGui.SetTooltip("Emergency heal on/off. Off keeps the % but never uses the emergency kit or potion, nor the HP failsafe that keys off it.");
+                ImGui.SameLine();
                 ImGui.SetNextItemWidth(120);
                 ImGui.SliderInt("Emergency Heal At", ref _settings.EmergencyHealAt, 0, 100);
                 if (ImGui.IsItemHovered()) SafeImGui.SetTooltip("At or under this health %, a healing kit goes first out of Magic mode,\nand a kit or potion is used while a cast is pending. 0 = off.");
+                ImGui.Checkbox("##StaminaToHealthOn", ref _settings.StaminaToHealthOn);
+                if (ImGui.IsItemHovered()) SafeImGui.SetTooltip("Stamina to Health on/off. Off keeps the % but never casts Stamina to Health Self.");
+                ImGui.SameLine();
                 ImGui.SetNextItemWidth(120);
                 ImGui.SliderInt("Stamina To Health At", ref _settings.StaminaToHealthAt, 0, 100);
                 if (ImGui.IsItemHovered()) SafeImGui.SetTooltip("At or under this health %, cast Stamina to Health Self ahead of Heal At\n(after a kit out of Magic mode). 0 = never cast it.");

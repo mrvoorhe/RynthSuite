@@ -1395,6 +1395,8 @@ internal sealed partial class LegacyDashboardRenderer
                 KitMinSuccessPct           = s.KitMinSuccessPct,
                 StaminaKitMinSuccessPct    = s.StaminaKitMinSuccessPct,
                 EmergencyHealAt            = s.EmergencyHealAt,
+                EmergencyHealOn            = s.EmergencyHealOn,
+                StaminaToHealthOn          = s.StaminaToHealthOn,
                 StaminaToHealthAt          = s.StaminaToHealthAt,
                 StaminaToHealthMinStamina  = s.StaminaToHealthMinStamina,
                 StopMacroOnDeath           = s.StopMacroOnDeath,
@@ -1710,6 +1712,8 @@ internal sealed partial class LegacyDashboardRenderer
             s.KitMinSuccessPct           = Math.Clamp(p.KitMinSuccessPct, 0, 100);
             s.StaminaKitMinSuccessPct    = Math.Clamp(p.StaminaKitMinSuccessPct, 0, 100);
             s.EmergencyHealAt            = Math.Clamp(p.EmergencyHealAt, 0, 100);
+            if (p.EmergencyHealOn is bool ehOn)    s.EmergencyHealOn   = ehOn;
+            if (p.StaminaToHealthOn is bool sthOn) s.StaminaToHealthOn = sthOn;
             s.StaminaToHealthAt          = Math.Clamp(p.StaminaToHealthAt, 0, 100);
             s.StaminaToHealthMinStamina  = Math.Clamp(p.StaminaToHealthMinStamina, 0, 100);
             s.StopMacroOnDeath           = p.StopMacroOnDeath;
@@ -2338,6 +2342,8 @@ internal sealed partial class LegacyDashboardRenderer
         dst.KitMinSuccessPct         = tmp.KitMinSuccessPct;
         dst.StaminaKitMinSuccessPct  = tmp.StaminaKitMinSuccessPct;
         dst.EmergencyHealAt          = tmp.EmergencyHealAt;
+        dst.EmergencyHealOn          = tmp.EmergencyHealOn;
+        dst.StaminaToHealthOn        = tmp.StaminaToHealthOn;
         dst.StaminaToHealthAt        = tmp.StaminaToHealthAt;
         dst.StaminaToHealthMinStamina= tmp.StaminaToHealthMinStamina;
         dst.StopMacroOnDeath         = tmp.StopMacroOnDeath;

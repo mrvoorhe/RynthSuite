@@ -373,6 +373,12 @@ public sealed class LegacyUiSettings
     // Emergency heal: at or under this health %, a healing kit (out of Magic mode, ahead of Heal
     // At's chain) and, while a cast is pending, a kit or potion. 0 = off.
     public int EmergencyHealAt = 30;
+    // On/off switches for the two lines below (2026-12-13): off keeps the % but the line never fires, so
+    // turning it back on restores the old threshold. The code reads EmergencyHealLine / StaminaToHealthLine.
+    public bool EmergencyHealOn = true;
+    public bool StaminaToHealthOn = true;
+    [JsonIgnore] public int EmergencyHealLine => EmergencyHealOn ? EmergencyHealAt : 0;
+    [JsonIgnore] public int StaminaToHealthLine => StaminaToHealthOn ? StaminaToHealthAt : 0;
     // Stamina to Health Self: cast at or under this health % ahead of Heal At's chain, when
     // stamina is over StaminaToHealthMinStamina %. 0 = never cast it. Both default to the
     // values that were hard-wired to Emergency Heal At before (30 / 20).
@@ -1721,6 +1727,8 @@ public sealed class SettingsBridgePayload
     public int KitMinSuccessPct { get; set; } = 70;
     public int StaminaKitMinSuccessPct { get; set; } = 70;   // an engine that doesn't know it keeps 70
     public int EmergencyHealAt { get; set; } = 30;
+    public bool? EmergencyHealOn { get; set; }      // absent = unchanged (an engine that doesn't know it)
+    public bool? StaminaToHealthOn { get; set; }
     public int StaminaToHealthAt { get; set; } = 30;
     public int StaminaToHealthMinStamina { get; set; } = 20;
     public bool StopMacroOnDeath { get; set; }

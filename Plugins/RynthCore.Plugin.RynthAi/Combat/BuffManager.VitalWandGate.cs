@@ -80,18 +80,18 @@ public partial class BuffManager
                     return NoteWandGateRefusal(label, what, "Stamina to Mana never swaps in a fight");
                 }
             }
-            else if (label != LabelStamina && _vitals.HealthPct <= _settings.EmergencyHealAt)
+            else if (label != LabelStamina && _vitals.HealthPct <= _settings.EmergencyHealLine)
             {
                 // At Emergency Heal At the surest heal goes: a kit's success chance falls with health and vitae
                 // (Drakkon's was 5-8% at low health), and at 9% the gate sent that kit instead of Stamina to
                 // Health and he died (2026-11-07).
-                allowed = $"health {_vitals.HealthPct}% at or under Emergency Heal At {_settings.EmergencyHealAt}%";
+                allowed = $"health {_vitals.HealthPct}% at or under Emergency Heal At {_settings.EmergencyHealLine}%";
             }
             else if (what == "Stamina to Health Self" && StaminaToHealthAllowed(_settings, _vitals.HealthPct, _vitals.StaminaPct))
             {
                 // Its own line asks for the spell (2026-11-13): Stamina To Health At set over Emergency Heal At
                 // means "this is my emergency heal", kit or no kit.
-                allowed = $"health {_vitals.HealthPct}% at or under Stamina To Health At {_settings.StaminaToHealthAt}%";
+                allowed = $"health {_vitals.HealthPct}% at or under Stamina To Health At {_settings.StaminaToHealthLine}%";
             }
             else if (label == LabelHealing && !InCombatNow() && HealthKitUnderMinSuccess(out string kitName))
             {
